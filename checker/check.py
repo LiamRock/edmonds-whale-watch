@@ -2,8 +2,9 @@
 """Whale alert checker.
 
 Runs on a schedule in GitHub Actions. Fetches current sightings from the Acartia
-data cooperative, works out which ones matter to each registered phone (close to
-its home spot, or heading toward it) and sends a Web Push notification.
+data cooperative and human-confirmed whale detections from Orcasound hydrophones,
+works out which matter to each registered phone (close to its home spot, heading
+toward it, or heard on a nearby hydrophone) and sends a Web Push notification.
 
 Environment:
   ALERT_DEVICES   one alert code per line (copied from the app's Alerts tab)
@@ -25,6 +26,11 @@ import urllib.request
 from datetime import datetime, timezone
 
 API = "https://acartia.io/api/v1/sightings/current"
+ORCASOUND = (
+    "https://live.orcasound.net/api/json/detections?include=feed&sort=-timestamp"
+    "&filter%5Bsource%5D=human&filter%5Bcategory%5D=whale&page%5Blimit%5D=100"
+    "&fields%5Bfeed%5D=slug,name,location_point"
+)
 APP_URL = "https://liamrock.github.io/edmonds-whale-watch/"
 VAPID_SUB = "https://liamrock.github.io"  # contact for push services: an origin, no path
 
@@ -35,13 +41,19 @@ DEFAULT_PREFS = {
     "near_km": 8,
     "watch_km": 30,
     "approaching": True,
-    "repeat_min": 45,  # "still there" updates at most this often; 0 turns them off
+    "repeat_min": 45,
+    "hydrophones": True,  # alert on whale calls heard on Orcasound hydrophones in range  # "still there" updates at most this often; 0 turns them off
     "species": ["orca", "humpback", "gray", "minke", "other"],
 }
 
 FRESH_MIN = 90  # reports older than this are too stale to drive for
 WATCH_REPEAT_MIN = 60  # "heading your way" alerts at most this often
 ENCOUNTER_GAP_MIN = 180  # a near alert after this long counts as a new encounter
+HYDRO_FRESH_MIN = 45  # hydrophone detections count for this long
+HYDRO_MIN_REPORTS = 2  # one listener report alone is often a seal, a boat or a train
+HYDRO_REPEAT_MIN = 60
+HYDRO_RANGE = 1.5  # hydrophones within this many times near_km count (Sunset Bay is 7 km from Edmonds)
+NEAR_QUIET_MIN = 45  # no hydrophone alert this soon after a "whales near" alert
 SPEED_KMH = 7.0  # rough whale travel speed, for the arrival estimate
 MAX_SEEN = 3000
 
@@ -176,7 +188,47 @@ def parse_devices(raw):
     return devices
 
 
-def decide(sightings, prefs, dev_state, now):
+def hydrophone_events(detections, prefs, now):
+    """Hydrophones in range with enough fresh human-confirmed whale detections to trust.
+
+    Returns a list of dicts sorted nearest first: slug, name, dist, bearing, count, ids, notes, latest.
+    """
+    by_feed = {}
+    for d in detections:
+        age_min = (now - d["t"]) / 60
+        if age_min > HYDRO_FRESH_MIN or age_min < -30:
+            continue
+        by_feed.setdefault(d["slug"], []).append(d)
+    events = []
+    for slug, ds in by_feed.items():
+        if len(ds) < HYDRO_MIN_REPORTS:
+            continue
+        f = ds[0]
+        x, y = offset_km(prefs["lat"], prefs["lon"], f["lat"], f["lon"])
+        dist = math.hypot(x, y)
+        if dist > prefs["near_km"] * HYDRO_RANGE:
+            continue
+        notes = []
+        for d in sorted(ds, key=lambda d: -d["t"]):
+            n = (d.get("desc") or "").strip()
+            if n and n.lower() not in (m.lower() for m in notes):
+                notes.append(n)
+        events.append(
+            {
+                "slug": slug,
+                "name": f["name"],
+                "dist": dist,
+                "bearing": math.degrees(math.atan2(x, y)) % 360,
+                "count": len(ds),
+                "ids": [d["id"] for d in ds],
+                "notes": notes[:3],
+                "latest": max(d["t"] for d in ds),
+            }
+        )
+    return sorted(events, key=lambda e: e["dist"])
+
+
+def decide(sightings, prefs, dev_state, now, detections=()):
     """Pick at most one notification for a device. Mutates dev_state. Returns payload or None."""
     seen = set(dev_state.get("seen", []))
     allowed = set(prefs.get("species") or DEFAULT_PREFS["species"])
@@ -206,9 +258,18 @@ def decide(sightings, prefs, dev_state, now):
         elif prefs.get("approaching", True) and a["approach"] and a["approach"]["cross"] <= prefs["near_km"]:
             coming.append(item)
 
+    # Hydrophones: only events with at least one detection we haven't counted before.
+    heard = []
+    if prefs.get("hydrophones", True):
+        for e in hydrophone_events(detections, prefs, now):
+            if any(i not in seen for i in e["ids"]):
+                heard.append(e)
+            seen.update(e["ids"])
+
     dev_state["seen"] = sorted(seen)[-MAX_SEEN:] if len(seen) > MAX_SEEN else sorted(seen)
     last_near = dev_state.get("last_near", 0)
     last_watch = dev_state.get("last_watch", 0)
+    last_hydro = dev_state.get("last_hydro", 0)
     place = prefs.get("name") or "your spot"
 
     still = now - last_near < ENCOUNTER_GAP_MIN * 60
@@ -230,6 +291,23 @@ def decide(sightings, prefs, dev_state, now):
             "url": f"{APP_URL}#s={s.get('entry_id', '')}",
         }
 
+    # A visual report says more than a hydrophone, so stay quiet while near-alerts are flowing.
+    hydro_gap = max(repeat, HYDRO_REPEAT_MIN) if repeat > 0 else ENCOUNTER_GAP_MIN
+    if heard and now - last_near >= NEAR_QUIET_MIN * 60 and now - last_hydro >= hydro_gap * 60:
+        e = heard[0]
+        body = [f"{e['count']} listener reports in the last {HYDRO_FRESH_MIN} min, latest {ago((now - e['latest']) / 60)}"]
+        if e["notes"]:
+            body.insert(0, " · ".join(f"“{n}”" for n in e["notes"]))
+        body.append(f"Hydrophone is {e['dist']:.1f} km {compass_name(e['bearing'])} of {place}. Tap to listen.")
+        dev_state["last_hydro"] = now
+        dev_state["last_watch"] = now
+        return {
+            "title": f"Whale calls on the {e['name']} hydrophone",
+            "body": "\n".join(body),
+            "tag": "whales-heard",
+            "url": f"{APP_URL}#h={e['slug']}",
+        }
+
     quiet_since = max(last_near, last_watch)
     if coming and now - quiet_since >= WATCH_REPEAT_MIN * 60:
         t, s, a, age_min = min(coming, key=lambda i: i[2]["approach"]["eta_min"] + i[3])
@@ -247,6 +325,41 @@ def decide(sightings, prefs, dev_state, now):
             "url": f"{APP_URL}#s={s.get('entry_id', '')}",
         }
     return None
+
+
+def parse_detections(doc):
+    """Orcasound JSON:API detections (with included feeds) -> flat dicts."""
+    feeds = {}
+    for inc in doc.get("included", []):
+        if inc.get("type") == "feed":
+            a = inc.get("attributes", {})
+            p = a.get("location_point") or {}
+            coords = p.get("coordinates") if isinstance(p, dict) else None
+            if coords and len(coords) == 2:
+                feeds[inc["id"]] = {"slug": a.get("slug"), "name": a.get("name"), "lon": coords[0], "lat": coords[1]}
+    out = []
+    for d in doc.get("data", []):
+        a = d.get("attributes", {})
+        feed = feeds.get(((d.get("relationships") or {}).get("feed") or {}).get("data", {}).get("id"))
+        if not feed or a.get("source") != "human" or a.get("category") != "whale":
+            continue
+        try:
+            t = datetime.fromisoformat(a["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError):
+            continue
+        out.append(dict(feed, id=d["id"], t=t, desc=a.get("description")))
+    return out
+
+
+def fetch_detections():
+    """Human-confirmed whale detections from Orcasound. Never fatal: returns [] on failure."""
+    req = urllib.request.Request(ORCASOUND, headers={"Accept": "application/vnd.api+json", "User-Agent": "edmonds-whale-watch (github actions)"})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return parse_detections(json.load(r))
+    except Exception as e:  # noqa: BLE001 - hydrophones are a bonus; carry on without them
+        print(f"::warning::Orcasound fetch failed ({e})")
+        return []
 
 
 def fetch_sightings():
@@ -312,12 +425,13 @@ def main():
     before = json.dumps(state, sort_keys=True)
 
     sightings = fetch_sightings()
+    detections = fetch_detections()
     now = time.time()
-    print(f"{len(sightings)} sightings from Acartia, {len(devices)} device(s)")
+    print(f"{len(sightings)} sightings from Acartia, {len(detections)} hydrophone detections, {len(devices)} device(s)")
     devs = state.setdefault("devices", {})
     for d in devices:
         ds = devs.setdefault(d["id"], {})
-        payload = decide(sightings, d["prefs"], ds, now)
+        payload = decide(sightings, d["prefs"], ds, now, detections)
         if payload:
             send(d, payload, vapid)
     # Forget devices that are no longer registered.

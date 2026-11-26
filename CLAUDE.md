@@ -39,7 +39,24 @@ has user-facing setup and the architecture diagram.
   ("Southern Resident Orca", "Orca", "Humpback", "Gray Whale", "Unspecified", …), `no_sighted`, and
   `data_source_comments`, which is free text starting with `[Orca Network]` and is where the travel direction comes from.
 - Most rows come from Orca Network via Conserve.io's Spotter API. Reports land about 5 min after they're made.
+- `/current` already includes every contributor's last week. The other endpoints (`/sightings`, `/sightings/trusted`)
+  return 401 without a token from a free acartia.io account, and would add history, not new live sources.
 - No other public API was found: Whale Alert, Happywhale and WRAS have none.
+- **No source URLs.** Records have no link or post ID. Orca Network posts live reports in Facebook group
+  `564701038927716`. Its website's "recent sightings" pages are gone (404), and the monthly archive lags about a year.
+  So the app links to a group search for the observer, taken from the last `(...)` in the note, skipping `(ID ...)`
+  (`observerOf()` / `sourceLinks()` in `index.html`).
+
+### Data: Orcasound hydrophones
+
+- `GET https://live.orcasound.net/api/json/detections?include=feed&filter[source]=human&filter[category]=whale&sort=-timestamp&page[limit]=N`
+  (JSON:API, no key, CORS `*`, send `Accept: application/vnd.api+json`). Feed location is GeoJSON
+  `location_point.coordinates = [lon, lat]`. Listen page: `https://live.orcasound.net/listen/<slug>`.
+- Only `source=human` is used: `machine` detections include trains and boats. Human `whale` reports are sometimes
+  wrong too, hence the 2-report minimum. 100 human whale detections cover about 6 days.
+- Feeds near Edmonds: `sunset-bay` ("Beach Camp at Sunset Bay", 47.865, -122.334, about 7 km NE). `bush-point` is about 30 km away
+  across Whidbey, so it's excluded by `HYDRO_RANGE` (1.5 × `near_km`).
+- Fixture: `checker/tests/sample_detections.json` (human whale detections, 20–26 Nov 2026).
 
 ### Alerts: how they reach the phone
 
@@ -57,7 +74,11 @@ has user-facing setup and the architecture diagram.
 - Alert rules: a report counts if it's under 90 min old. "Near" means within `near_km`. "Coming" means within
   `watch_km` with a parsed heading whose straight-line path passes within `near_km`. At most one push per device
   per run. "Still near" updates follow `repeat_min`, and an encounter counts as new after a 3 h gap.
-- The direction parsing and flat-earth distance maths are **duplicated** in `index.html` and `check.py`. Keep them in step.
+- Hydrophone alerts (`hydrophone_events()`, pref `hydrophones`): 2+ human whale detections in the last 45 min on a
+  feed within `near_km * 1.5`. They come after "near" and before "coming" in priority. None are sent within 45 min of a near
+  alert, and they repeat at most every `max(repeat_min, 60)` min. The notification URL is `#h=<slug>`, which opens the Now tab.
+- The direction parsing, flat-earth distance maths and hydrophone rule are **duplicated** in `index.html` and
+  `check.py` (`hydroNow()` / `hydroSessions()` on the app side). Keep them in step.
 
 ### Gotchas found while building
 
@@ -73,10 +94,12 @@ has user-facing setup and the architecture diagram.
 ### Status (2026-11-26)
 
 - Done: app, map, alert settings, checker, tests, Pages, secrets, `state` branch. A manual checker run succeeded
-  ("No devices registered yet").
-- **Not yet verified:** a real push reaching a phone. Nobody has registered a device yet.
-- Ideas not built: use the Orcasound hydrophone detections as an early hint; sightings history beyond 7 days
-  (Acartia's other endpoints need a token); a ferry-route viewpoint (Edmonds–Kingston).
+  ("No devices registered yet"). Added later the same day: Orca Network source links, Orcasound hydrophone detections
+  (status card, list rows, map pins, alerts).
+- **Not yet verified:** a real push reaching a phone (nobody has registered a device yet), and whether the
+  Facebook "Find post" search reliably lands on the right post.
+- Ideas not built: sightings history beyond 7 days (needs an Acartia token, which the user would have to create);
+  a ferry-route viewpoint (Edmonds–Kingston).
 
 ## Before committing
 

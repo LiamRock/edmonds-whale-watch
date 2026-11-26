@@ -13,6 +13,9 @@ HERE = os.path.dirname(__file__)
 with open(os.path.join(HERE, "sample_sightings.json"), encoding="utf-8") as f:
     SAMPLE = json.load(f)
 
+with open(os.path.join(HERE, "sample_detections.json"), encoding="utf-8") as f:
+    DETECTIONS = check.parse_detections(json.load(f))
+
 PREFS = dict(check.DEFAULT_PREFS)
 
 
@@ -133,6 +136,58 @@ class Decide(unittest.TestCase):
     def test_bad_rows_skipped(self):
         data = [{"entry_id": "b", "created": "nope"}, {"created": "2026-11-22 18:00:00"}]
         self.assertIsNone(check.decide(data, PREFS, {}, at("2026-11-22 18:05:00")))
+
+
+def heard_upto(ts):
+    return [d for d in DETECTIONS if d["t"] <= at(ts)]
+
+
+class Hydrophones(unittest.TestCase):
+    def test_parse(self):
+        self.assertGreater(len(DETECTIONS), 50)
+        sb = [d for d in DETECTIONS if d["slug"] == "sunset-bay"]
+        self.assertTrue(sb)
+        self.assertAlmostEqual(sb[0]["lat"], 47.865, delta=0.01)
+        self.assertAlmostEqual(sb[0]["lon"], -122.334, delta=0.01)
+
+    def test_calls_before_first_visual_report(self):
+        # 2026-11-22: SRKW calls on Sunset Bay from 15:10 UTC; the first visual report near Edmonds was 15:40.
+        now = "2026-11-22 15:12:00"
+        p = check.decide(upto(now), PREFS, {}, at(now), heard_upto(now))
+        self.assertIsNotNone(p)
+        self.assertEqual(p["title"], "Whale calls on the Beach Camp at Sunset Bay hydrophone")
+        self.assertIn("SRKW", p["body"])
+        self.assertIn("#h=sunset-bay", p["url"])
+
+    def test_visual_report_takes_over(self):
+        state = {}
+        check.decide(upto("2026-11-22 15:12:00"), PREFS, state, at("2026-11-22 15:12:00"), heard_upto("2026-11-22 15:12:00"))
+        now = "2026-11-22 15:45:00"
+        p = check.decide(upto(now), PREFS, state, at(now), heard_upto(now))
+        self.assertIn("near Edmonds now", p["title"])
+        # Calls keep coming in, but a near alert was just sent, so no hydrophone alert.
+        now = "2026-11-22 16:05:00"
+        self.assertIsNone(check.decide(upto(now), PREFS, state, at(now), heard_upto(now)))
+
+    def test_single_report_ignored(self):
+        # One lone "clicking, & bubble noises?" report on 2026-11-23.
+        now = "2026-11-23 10:55:00"
+        self.assertIsNone(check.decide([], PREFS, {}, at(now), heard_upto(now)))
+
+    def test_distant_hydrophone_ignored(self):
+        # 2026-11-21 19:20 UTC: L pod on Bush Point, 30 km from Edmonds and across Whidbey.
+        now = "2026-11-21 19:20:00"
+        self.assertTrue([d for d in heard_upto(now) if d["slug"] == "bush-point" and at(now) - d["t"] < 2700])
+        self.assertIsNone(check.decide([], PREFS, {}, at(now), heard_upto(now)))
+
+    def test_off(self):
+        now = "2026-11-22 15:12:00"
+        self.assertIsNone(check.decide([], dict(PREFS, hydrophones=False), {}, at(now), heard_upto(now)))
+
+    def test_out_of_range(self):
+        far = dict(PREFS, lat=48.55, lon=-123.17)  # San Juan Island
+        now = "2026-11-22 15:12:00"
+        self.assertIsNone(check.decide([], far, {}, at(now), heard_upto(now)))
 
 
 class Devices(unittest.TestCase):

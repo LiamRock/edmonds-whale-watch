@@ -60,7 +60,8 @@ p{margin:6px 0}
 .status.near{background:var(--near-soft);border-color:var(--near)}
 .status.coming{background:var(--coming-soft);border-color:var(--coming)}
 .status .kicker{font:700 12px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
-.status.near .kicker{color:var(--near)} .status.coming .kicker{color:var(--coming)}
+.status.heard{background:var(--accent-soft);border-color:var(--accent)}
+.status.near .kicker{color:var(--near)} .status.coming .kicker{color:var(--coming)} .status.heard .kicker{color:var(--accent)}
 .status h2{margin:6px 0 4px;font:800 24px/1.15 var(--sans)}
 .status .note{margin:8px 0 2px;font-size:15px}
 .status .facts{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:13px;margin-top:6px}
@@ -81,7 +82,11 @@ p{margin:6px 0}
 /* list */
 .day{font:700 13px/1 var(--sans);color:var(--muted);margin:18px 2px 8px}
 .list{display:flex;flex-direction:column;gap:8px}
-.row{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;text-align:left}
+.row{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;text-align:left;cursor:pointer}
+.row .hp{width:16px;height:16px;flex:none;margin-top:3px;color:var(--accent)}
+.row .meta a,.leaflet-popup-content .meta a{color:var(--accent);font-weight:600;text-decoration:none;padding:2px 0}
+.hydro-pin{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--accent-ink);border:2px solid var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.hydro-pin svg{width:16px;height:16px}
 .row.flash{animation:flash 2.4s ease-out}
 @keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
 .dot{width:12px;height:12px;border-radius:50%;flex:none;margin-top:5px}
@@ -138,6 +143,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
   <symbol id="i-map" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4"/></symbol>
   <symbol id="i-car" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3v-1H6v1H3zM5 11h14"/><circle cx="7.5" cy="13.5" r="1" fill="currentColor"/><circle cx="16.5" cy="13.5" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-ear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 15v-3a8 8 0 0 1 16 0v3M4 15a2 2 0 0 0 2 2h1v-5H6a2 2 0 0 0-2 2zm16 0a2 2 0 0 1-2 2h-1v-5h1a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 19 20 12 16 5 20z"/></symbol>
 </svg>
 
@@ -193,6 +200,10 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
         <input type="range" id="watch" min="10" max="60" step="5">
       </div>
       <div class="field">
+        <div class="switch"><label for="hydro">Alert on whale calls heard on nearby hydrophones</label><input type="checkbox" id="hydro"></div>
+        <span class="hint">Orcasound's underwater microphones. Sunset Bay, just north of Edmonds, often hears the pods before anyone sees them. Only listener-confirmed calls count, and it takes at least two reports.</span>
+      </div>
+      <div class="field">
         <label for="repeat">While they're here, update me</label>
         <select id="repeat"><option value="30">every 30 min</option><option value="45">every 45 min</option><option value="90">every 90 min</option><option value="0">never, just the first alert</option></select>
       </div>
@@ -212,13 +223,16 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
     </div>
   </section>
 
-  <footer>Sightings from the <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative: Orca Network, Whale Alert and other community reports. Please give whales space: stay 1,000 yards from Southern Residents on the water.</footer>
+  <footer>Sightings from the <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative (mostly <a href="https://orcanetwork.org" target="_blank" rel="noopener">Orca Network</a>). Hydrophone detections from <a href="https://live.orcasound.net" target="_blank" rel="noopener">Orcasound</a> listeners. Please give whales space: stay 1,000 yards from Southern Residents on the water.</footer>
 </main>
 <div id="toast"></div>
 
 <script>
 'use strict';
 const API = 'https://acartia.io/api/v1/sightings/current';
+const ORCASOUND = 'https://live.orcasound.net/api/json/detections?include=feed&sort=-timestamp&filter%5Bsource%5D=human&filter%5Bcategory%5D=whale&page%5Blimit%5D=200&fields%5Bfeed%5D=slug,name,location_point';  // 200 covers about a week
+const ON_GROUP = 'https://www.facebook.com/groups/564701038927716';
+const HYDRO_FRESH_MIN = 45, HYDRO_MIN_REPORTS = 2, HYDRO_RANGE = 1.5;
 const REPO = 'LiamRock/edmonds-whale-watch';
 const VAPID_PUBLIC = 'BHx3SlLgEJmCauG10Cs3wn_bV1YrkrgO9eHrJ_qP91BZVBGy7MnTKjC7uxcAmRTkT26Nl6u-ieJ2pCkLb6LVhVw';
 const FRESH_MIN = 90, SPEED_KMH = 7;
@@ -249,7 +263,7 @@ const SPECIES = [
   {k:'orca', label:'Orcas'}, {k:'humpback', label:'Humpbacks'}, {k:'gray', label:'Gray whales'},
   {k:'minke', label:'Minkes'}, {k:'other', label:'Other / unknown'},
 ];
-const DEFAULTS = {name:'Edmonds', lat:47.8110, lon:-122.3860, near_km:8, watch_km:30, approaching:true, repeat_min:45, species:SPECIES.map(s=>s.k)};
+const DEFAULTS = {name:'Edmonds', lat:47.8110, lon:-122.3860, near_km:8, watch_km:30, approaching:true, hydrophones:true, repeat_min:45, species:SPECIES.map(s=>s.k)};
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -352,17 +366,47 @@ function normalize(raw) {
     const src = (note.match(/^\s*\[([^\]]+)\]/) || [])[1] || r.data_source_entity || r.data_source_name || '';
     rows.push({id:r.entry_id || r.ssemmi_id, t, lat, lon, kind:r.type || '', sp:speciesOf(r.type), count:r.no_sighted,
       note:note.replace(/^\s*\[[^\]]+\]\s*/, '').trim(), src, photo:r.photo_url || ''});
+    rows[rows.length - 1].observer = observerOf(rows[rows.length - 1].note);
   }
   rows.sort((a, b) => b.t - a.t);
   return rows;
 }
+// The observer named at the end of an Orca Network report, e.g. "(Melissa Bird, Kristine Stevens)" -> "Melissa Bird".
+function observerOf(note) {
+  const groups = [...(note || '').matchAll(/\(([^()]+)\)/g)].map(m => m[1].trim()).filter(g => !/^ID\b/i.test(g));
+  if (!groups.length) return '';
+  const name = groups[groups.length - 1].split(/,|&|\band\b/)[0].trim();
+  return name.length >= 3 && name.length <= 40 && !/\d/.test(name) ? name : '';
+}
+const findPost = s => `${ON_GROUP}/search/?q=${encodeURIComponent(s.observer)}`;
+function sourceLinks(s) {
+  if (!/orca network/i.test(s.src)) return s.src ? `<span>${esc(s.src)}</span>` : '';
+  const find = s.observer ? `<a href="${findPost(s)}" target="_blank" rel="noopener">Find post</a>` : '';
+  return `${find}<a href="${ON_GROUP}" target="_blank" rel="noopener">Orca Network group</a>`;
+}
+function parseDetections(doc) {
+  const feeds = {};
+  for (const inc of doc.included || []) {
+    const a = inc.attributes || {}, c = a.location_point && a.location_point.coordinates;
+    if (inc.type === 'feed' && c) feeds[inc.id] = {slug:a.slug, name:a.name, lon:c[0], lat:c[1]};
+  }
+  const out = [];
+  for (const d of doc.data || []) {
+    const a = d.attributes || {}, f = feeds[d.relationships?.feed?.data?.id];
+    const t = Date.parse(a.timestamp);
+    if (f && a.source === 'human' && a.category === 'whale' && isFinite(t)) out.push(Object.assign({}, f, {id:d.id, t, desc:(a.description || '').trim()}));
+  }
+  return {hydro:out, feeds:Object.values(feeds)};
+}
+const getJson = (url, opts) => fetch(url, Object.assign({cache:'no-store'}, opts)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 async function refresh(manual) {
   if (fetching) return;
   fetching = true; $('#refresh').classList.add('spin');
   try {
-    const res = await fetch(API, {cache:'no-store'});
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    data = {at:Date.now(), rows:normalize(await res.json())};
+    const [sres, hres] = await Promise.allSettled([getJson(API), getJson(ORCASOUND, {headers:{Accept:'application/vnd.api+json'}})]);
+    if (sres.status !== 'fulfilled') throw sres.reason;
+    const h = hres.status === 'fulfilled' ? parseDetections(hres.value) : {hydro:data?.hydro || [], feeds:data?.feeds || []};
+    data = Object.assign({at:Date.now(), rows:normalize(sres.value)}, h);
     lastFetch = Date.now();
     try { save('ww-cache', data); } catch {}
     if (manual) toast('Up to date');
@@ -377,6 +421,41 @@ async function refresh(manual) {
 const allowed = s => prefs.species.includes(s.sp);
 function enriched() {
   return (data?.rows || []).filter(allowed).map(s => Object.assign({}, s, {a:assess(s)}));
+}
+const listenUrl = slug => `https://live.orcasound.net/listen/${encodeURIComponent(slug)}`;
+const feedDist = f => Math.hypot(...offsetKm(prefs.lat, prefs.lon, f.lat, f.lon));
+const feedBearing = f => { const [x, y] = offsetKm(prefs.lat, prefs.lon, f.lat, f.lon); return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360; };
+const hydroInRange = f => feedDist(f) <= prefs.near_km * HYDRO_RANGE;
+const hydroName = n => /hydrophone/i.test(n) ? n : n + ' hydrophone';
+const quotes = notes => notes.slice(0, 3).map(n => '\u201c' + esc(n) + '\u201d').join(' · ');
+// Listening sessions: one hydrophone's detections while they're under an hour apart. Needs 2+ reports, like the checker.
+function hydroSessions() {
+  const byFeed = {};
+  for (const d of (data?.hydro || []).slice().sort((a, b) => a.t - b.t)) (byFeed[d.slug] = byFeed[d.slug] || []).push(d);
+  const out = [];
+  for (const ds of Object.values(byFeed)) {
+    let cur = null;
+    for (const d of ds) {
+      if (!cur || d.t - cur.end > 60 * 60000) { cur = {slug:d.slug, name:d.name, lat:d.lat, lon:d.lon, start:d.t, end:d.t, count:0, notes:[]}; out.push(cur); }
+      cur.end = d.t; cur.count++;
+      if (d.desc && !cur.notes.some(n => n.toLowerCase() === d.desc.toLowerCase())) cur.notes.push(d.desc);
+    }
+  }
+  return out.filter(x => x.count >= HYDRO_MIN_REPORTS)
+    .map(x => Object.assign(x, {t:x.end, hydro:true, dist:feedDist(x), bearing:feedBearing(x)}))
+    .sort((a, b) => b.t - a.t);
+}
+// Same rule as the checker: 2+ reports in the last 45 minutes on a hydrophone in range.
+function hydroNow() {
+  if (!prefs.hydrophones) return null;
+  const now = Date.now(), byFeed = {};
+  for (const d of data?.hydro || []) if (now - d.t <= HYDRO_FRESH_MIN * 60000 && hydroInRange(d)) (byFeed[d.slug] = byFeed[d.slug] || []).push(d);
+  const live = Object.values(byFeed).filter(ds => ds.length >= HYDRO_MIN_REPORTS).sort((a, b) => feedDist(a[0]) - feedDist(b[0]));
+  if (!live.length) return null;
+  const ds = live[0].sort((a, b) => b.t - a.t);
+  const notes = [];
+  for (const d of ds) if (d.desc && !notes.some(n => n.toLowerCase() === d.desc.toLowerCase())) notes.push(d.desc);
+  return {f:ds[0], count:ds.length, latest:ds[0].t, notes};
 }
 
 /* ---------- now tab ---------- */
@@ -404,6 +483,8 @@ function renderStatus(list) {
     .sort((a, b) => (a.a.approach.eta + (now - a.t) / 6e4) - (b.a.approach.eta + (now - b.t) / 6e4));
   const facts = s => `<div class="facts"><span><b>${km(s.a.dist)} ${compass(s.a.bearing)}</b> of ${esc(prefs.name)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} heading <b>${compass(s.a.heading)}</b></span>` : ''}<span>reported <b>${ago(s.t)}</b> (${clock(s.t)})</span></div>`;
   const drive = s => { const v = bestViewpoint(s); return `<a class="btn primary" href="${directions(v)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-car"/></svg>Drive to ${esc(v.name.replace(/ \(.*\)$/, ''))}</a>`; };
+  const heard = hydroNow();
+  const links = s => /orca network/i.test(s.src) ? `<a class="btn" href="${s.observer ? findPost(s) : ON_GROUP}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>${s.observer ? 'Find post' : 'Orca Network'}</a>` : '';
   const mapBtn = s => `<button class="btn" data-focus="${esc(s.id)}"><svg class="ic"><use href="#i-map"/></svg>Map</button>`;
 
   if (near.length) {
@@ -412,7 +493,16 @@ function renderStatus(list) {
     el.innerHTML = `<div class="kicker">Whales here now</div><h2>${esc(kindLabel(s))} near ${esc(prefs.name)}</h2>
       <p class="note">${esc(s.note) || 'No details given.'}</p>${facts(s)}
       ${near.length > 1 ? `<div class="facts"><span>${near.length} reports nearby in the last ${FRESH_MIN} min</span></div>` : ''}
-      <div class="actions">${drive(s)}${mapBtn(s)}</div>`;
+      <div class="actions">${drive(s)}${mapBtn(s)}${links(s)}</div>`;
+  } else if (heard) {
+    const {f, count, latest, notes} = heard;
+    const v = bestViewpoint({lat:f.lat, lon:f.lon, a:{heading:null}});
+    el.className = 'status heard';
+    el.innerHTML = `<div class="kicker">Heard underwater</div><h2>Whale calls on the ${esc(hydroName(f.name))}</h2>
+      ${notes.length ? `<p class="note">${quotes(notes)}</p>` : ''}
+      <div class="facts"><span><b>${count} listener reports</b> in ${HYDRO_FRESH_MIN} min, latest <b>${ago(latest)}</b></span><span>hydrophone is <b>${km(feedDist(f))} ${compass(feedBearing(f))}</b> of ${esc(prefs.name)}</span></div>
+      <div class="facts"><span>Calls carry several km underwater, so the whales may be close or still on their way. No one has reported seeing them yet.</span></div>
+      <div class="actions"><a class="btn primary" href="${listenUrl(f.slug)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ear"/></svg>Listen live</a><a class="btn" href="${directions(v)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-car"/></svg>${esc(v.name.replace(/ \(.*\)$/, ''))}</a></div>`;
   } else if (coming.length) {
     const s = coming[0];
     const eta = Math.max(5, s.a.approach.eta - (now - s.t) / 6e4);
@@ -420,34 +510,48 @@ function renderStatus(list) {
     el.innerHTML = `<div class="kicker">Heading your way</div><h2>${esc(kindLabel(s))} could pass ${esc(prefs.name)} in ~${dur(eta)}</h2>
       <p class="note">${esc(s.note) || 'No details given.'}</p>${facts(s)}
       <div class="facts"><span>Rough guess at ${SPEED_KMH} km/h. Whales turn around a lot.</span></div>
-      <div class="actions">${drive(s)}${mapBtn(s)}</div>`;
+      <div class="actions">${drive(s)}${mapBtn(s)}${links(s)}</div>`;
   } else {
     const last = list.find(s => s.a.dist <= prefs.near_km);
+    const lastHeard = hydroSessions().find(h => hydroInRange(h));
     el.className = 'status';
     el.innerHTML = `<div class="kicker">All quiet</div><h2>No whales near ${esc(prefs.name)} right now</h2>
       <p class="sub">${data ? (last ? `Last seen nearby ${ago(last.t)}: ${esc(kindLabel(last))}, ${/^(Today|Yesterday)$/.test(dayName(last.t)) ? dayName(last.t).toLowerCase() : 'on ' + dayName(last.t)} at ${clock(last.t)}.` : `None reported within ${prefs.near_km} km in the last week.`) : 'Waiting for the first update…'}</p>
-      ${last ? `<div class="actions">${mapBtn(last)}</div>` : ''}`;
+      ${lastHeard ? `<p class="sub">Last heard on the ${esc(hydroName(lastHeard.name))} ${ago(lastHeard.t)} (${lastHeard.count} listener reports).</p>` : ''}
+      ${last ? `<div class="actions">${mapBtn(last)}${links(last)}</div>` : ''}`;
   }
 }
 
 function renderList(list) {
   const el = $('#list');
   const since = Date.now() - ui.win * 864e5;
-  const rows = list.filter(s => s.t >= since && (ui.scope === 'all' || s.a.dist <= prefs.watch_km));
+  const rows = list.filter(s => s.t >= since && (ui.scope === 'all' || s.a.dist <= prefs.watch_km))
+    .concat(hydroSessions().filter(h => h.t >= since && (ui.scope === 'all' || hydroInRange(h))))
+    .sort((a, b) => b.t - a.t);
   if (!data) { el.innerHTML = '<p class="empty">Loading…</p>'; return; }
   if (!rows.length) { el.innerHTML = `<p class="empty">No ${ui.scope === 'all' ? '' : 'nearby '}sightings in this time.</p>`; return; }
   let html = '', day = '';
   for (const s of rows) {
     const d = dayName(s.t);
     if (d !== day) { if (day) html += '</div>'; html += `<div class="day">${esc(d)}</div><div class="list">`; day = d; }
+    if (s.hydro) {
+      html += `<div class="row" role="button" tabindex="0" data-hydro="${esc(s.slug)}">
+      <svg class="hp"><use href="#i-ear"/></svg>
+      <span class="main">
+        <span class="top"><span class="kind">Calls on the ${esc(hydroName(s.name))}</span><span class="when">${clock(s.start)}${s.end - s.start > 60000 ? '–' + clock(s.end) : ''} · ${s.count} reports</span></span>
+        <span class="txt" style="display:block">${s.notes.length ? quotes(s.notes) : '<span class="sub">Listeners flagged whale sounds</span>'}</span>
+        <span class="meta">${hydroInRange(s) ? '<span class="chip near">Near ' + esc(prefs.name) + '</span>' : ''}<span>${km(s.dist)} ${compass(s.bearing)}</span><a href="${listenUrl(s.slug)}" target="_blank" rel="noopener">Listen live</a><span>Orcasound</span></span>
+      </span></div>`;
+      continue;
+    }
     const isNear = s.a.dist <= prefs.near_km;
-    html += `<button class="row" data-focus="${esc(s.id)}" id="r-${esc(s.id)}">
+    html += `<div class="row" role="button" tabindex="0" data-focus="${esc(s.id)}" id="r-${esc(s.id)}">
       <span class="dot" style="background:${spColor(s.sp)}"></span>
       <span class="main">
         <span class="top"><span class="kind">${esc(kindLabel(s))}</span><span class="when">${clock(s.t)}${s.count > 1 ? ' · ' + s.count + ' seen' : ''}</span></span>
         <span class="txt" style="display:block">${esc(s.note) || '<span class="sub">No details</span>'}</span>
-        <span class="meta">${isNear ? '<span class="chip near">Near ' + esc(prefs.name) + '</span>' : ''}<span>${km(s.a.dist)} ${compass(s.a.bearing)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} ${compass(s.a.heading)}-bound</span>` : ''}${s.src ? `<span>${esc(s.src)}</span>` : ''}</span>
-      </span></button>`;
+        <span class="meta">${isNear ? '<span class="chip near">Near ' + esc(prefs.name) + '</span>' : ''}<span>${km(s.a.dist)} ${compass(s.a.bearing)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} ${compass(s.a.heading)}-bound</span>` : ''}${sourceLinks(s)}</span>
+      </span></div>`;
   }
   el.innerHTML = html + '</div>';
 }
@@ -496,18 +600,26 @@ async function renderMap(focusId) {
     const age = Math.min(1, (Date.now() - s.t) / span);
     const m = L.circleMarker([s.lat, s.lon], {radius:s === list[0] ? 9 : 6, color:dark() ? '#000' : '#fff', weight:1, fillColor:css.getPropertyValue('--' + s.sp).trim(), fillOpacity:1 - age * .7}).addTo(layer);
     const v = bestViewpoint(s);
-    m.bindPopup(`<b>${esc(kindLabel(s))}</b><br>${clock(s.t)}, ${ago(s.t)}<br>${esc(s.note)}<br><span style="opacity:.7">${km(s.a.dist)} ${compass(s.a.bearing)} of ${esc(prefs.name)}${s.a.heading != null ? ', heading ' + compass(s.a.heading) : ''}</span><br><a href="${directions(v)}" target="_blank" rel="noopener">Drive to ${esc(v.name)}</a>`);
+    m.bindPopup(`<b>${esc(kindLabel(s))}</b><br>${clock(s.t)}, ${ago(s.t)}<br>${esc(s.note)}<br><span style="opacity:.7">${km(s.a.dist)} ${compass(s.a.bearing)} of ${esc(prefs.name)}${s.a.heading != null ? ', heading ' + compass(s.a.heading) : ''}</span><br><a href="${directions(v)}" target="_blank" rel="noopener">Drive to ${esc(v.name)}</a><span class="meta" style="display:flex;gap:12px;margin-top:4px">${sourceLinks(s)}</span>`);
     if (s.id === focusId) focusMarker = m;
+  }
+  const sessions = hydroSessions();
+  for (const f of data?.feeds || []) {
+    const last = sessions.find(h => h.slug === f.slug);
+    const icon = L.divIcon({className:'', html:'<div class="hydro-pin"><svg><use href="#i-ear"/></svg></div>', iconSize:[26, 26], iconAnchor:[13, 13]});
+    const m = L.marker([f.lat, f.lon], {icon}).addTo(layer)
+      .bindPopup(`<b>${esc(hydroName(f.name))}</b><br>${last ? `Whale calls ${ago(last.t)} (${last.count} reports)` + (last.notes.length ? '<br>' + quotes(last.notes) : '') : 'No confirmed calls lately'}<br><span style="opacity:.7">${km(feedDist(f))} ${compass(feedBearing(f))} of ${esc(prefs.name)}</span><br><a href="${listenUrl(f.slug)}" target="_blank" rel="noopener">Listen live</a>`);
+    if (focusId === 'h:' + f.slug) focusMarker = m;
   }
   setTimeout(() => {
     map.invalidateSize();
     if (focusMarker) { map.setView(focusMarker.getLatLng(), 12); focusMarker.openPopup(); }
   }, 60);
-  $('#legend').innerHTML = SPECIES.filter(s => prefs.species.includes(s.k)).map(s => `<span><i style="background:${spColor(s.k)}"></i>${s.label}</span>`).join('') + '<span>Faded = older</span>';
+  $('#legend').innerHTML = SPECIES.filter(s => prefs.species.includes(s.k)).map(s => `<span><i style="background:${spColor(s.k)}"></i>${s.label}</span>`).join('') + '<span><i style="background:var(--accent);border-radius:3px"></i>Hydrophone</span><span>Faded = older</span>';
 }
 
 /* ---------- alerts tab ---------- */
-const serverPrefs = () => ({name:prefs.name, lat:+prefs.lat.toFixed(4), lon:+prefs.lon.toFixed(4), near_km:prefs.near_km, watch_km:prefs.watch_km, approaching:prefs.approaching, repeat_min:prefs.repeat_min, species:prefs.species});
+const serverPrefs = () => ({name:prefs.name, lat:+prefs.lat.toFixed(4), lon:+prefs.lon.toFixed(4), near_km:prefs.near_km, watch_km:prefs.watch_km, approaching:prefs.approaching, hydrophones:prefs.hydrophones, repeat_min:prefs.repeat_min, species:prefs.species});
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -522,6 +634,7 @@ function renderSettings() {
   $('#homehint').textContent = `${prefs.lat.toFixed(4)}, ${prefs.lon.toFixed(4)}`;
   $('#near').value = prefs.near_km; $('#nearv').textContent = prefs.near_km + ' km';
   $('#watch').value = prefs.watch_km; $('#watchv').textContent = prefs.watch_km + ' km';
+  $('#hydro').checked = prefs.hydrophones;
   $('#approaching').checked = prefs.approaching; $('#watchf').hidden = !prefs.approaching;
   $('#repeat').value = String(prefs.repeat_min);
   $('#species').innerHTML = SPECIES.map(s => `<label><input type="checkbox" value="${s.k}" ${prefs.species.includes(s.k) ? 'checked' : ''}><span class="dot" style="background:${spColor(s.k)};margin:0;width:10px;height:10px"></span>${s.label}</label>`).join('');
@@ -627,7 +740,12 @@ function seg(id, key, num) {
 
 document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
 $('#refresh').onclick = () => refresh(true);
-document.addEventListener('click', e => { const f = e.target.closest('[data-focus]'); if (f) showTab('map', f.dataset.focus); });
+document.addEventListener('click', e => {
+  if (e.target.closest('a')) return;
+  const f = e.target.closest('[data-focus]'); if (f) { showTab('map', f.dataset.focus); return; }
+  const h = e.target.closest('[data-hydro]'); if (h) showTab('map', 'h:' + h.dataset.hydro);
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.row')) { e.preventDefault(); e.target.click(); } });
 seg('#scope', 'scope'); seg('#win', 'win', true); seg('#mwin', 'mwin', true);
 
 $('#home').onchange = e => {
@@ -645,6 +763,7 @@ $('#near').onchange = e => setPrefs({near_km:+e.target.value, watch_km:Math.max(
 $('#watch').oninput = e => { $('#watchv').textContent = e.target.value + ' km'; };
 $('#watch').onchange = e => setPrefs({watch_km:Math.max(+e.target.value, prefs.near_km + 5)});
 $('#approaching').onchange = e => setPrefs({approaching:e.target.checked});
+$('#hydro').onchange = e => setPrefs({hydrophones:e.target.checked});
 $('#repeat').onchange = e => setPrefs({repeat_min:+e.target.value});
 $('#species').onchange = () => {
   const on = [...document.querySelectorAll('#species input:checked')].map(i => i.value);
@@ -658,11 +777,12 @@ setInterval(() => { if (!document.hidden) render(); }, 30000);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
-// Opened from a notification: show that sighting on the map.
-const focus = (location.hash.match(/^#s=(.+)$/) || [])[1];
-if (focus) history.replaceState(null, '', location.pathname);
+// Opened from a notification: #s=<sighting> shows it on the map, #h=<hydrophone> opens the Now tab.
+const hash = location.hash;
+const focus = (hash.match(/^#s=(.+)$/) || [])[1];
+if (hash) history.replaceState(null, '', location.pathname);
 render();
-showTab(focus ? 'map' : ui.tab === 'alerts' ? 'alerts' : ui.tab, focus ? decodeURIComponent(focus) : undefined);
+showTab(focus ? 'map' : hash.startsWith('#h=') ? 'now' : ui.tab, focus ? decodeURIComponent(focus) : undefined);
 refresh().then(() => { if (focus && ui.tab === 'map') renderMap(decodeURIComponent(focus)); });
 </script>
 </body>
