@@ -1,14 +1,84 @@
 # CLAUDE.md
 
-Whale Watch: a phone web app (PWA on GitHub Pages) for whale sightings near Edmonds, WA, with push alerts
-sent by a scheduled GitHub Action. See `README.md` for setup and how it works.
+## Prompt files: NEW or OLD
 
-- `index.html`: the whole app (no build step). `sw.js`: offline cache and push handling. Bump `SHELL` in `sw.js` when app files change.
-- `checker/check.py`: the alert checker. The direction parsing and distance maths are duplicated in `index.html`; keep them in step.
-- `tools/make_icons.py` generates the icons. Edit the script and rerun it; don't hand-edit the PNGs.
-- Data comes from the Acartia API (`https://acartia.io/api/v1/sightings/current`); `created` times are UTC.
+Work for this project may be handed over in prompt files such as `prompt.txt` in the repo root. The first line of every prompt file is a status label:
 
-Before committing:
+- `STATUS: NEW`: not done yet. Carry out the prompt.
+- `STATUS: OLD`: already done. Don't redo it. Only use it for context.
+
+1. If it is `NEW`, do the work it describes.
+2. When you have finished all of it, change the line to `STATUS: OLD`, then commit and push that change with the rest of the work.
+3. If it is `OLD`, don't redo it. Tell the user it is already marked done and ask what they want.
+4. If a file has no status line, ask the user before acting on it.
+
+## Project
+
+Whale Watch: a phone web app (PWA on GitHub Pages) for whale sightings near Edmonds, WA. It also sends
+push alerts from a scheduled GitHub Action when whales are near Edmonds or heading toward it. `README.md`
+has user-facing setup and the architecture diagram.
+
+- Live app: https://liamrock.github.io/edmonds-whale-watch/ (Pages serves `main` at `/`, so pushing to `main` deploys)
+- Repo: https://github.com/LiamRock/edmonds-whale-watch (public, so Pages and Actions minutes are free)
+
+### Files
+
+- `index.html`: the whole app, plain HTML/CSS/JS with no build step and no npm. Tabs: Now, Map, Alerts.
+  Prefs and the last data are kept in `localStorage` (`ww-prefs`, `ww-ui`, `ww-cache`, `ww-code`).
+- `sw.js`: offline shell cache, `push` and `notificationclick` handlers. **Bump `SHELL`** when app files change, so phones update.
+- `checker/check.py`: the alert checker (Python, stdlib plus `pywebpush`). `decide()` holds the alert rules.
+  Tests are in `checker/tests/`, run against `sample_sightings.json`, a real week of API data (Nov 20–25 2026).
+- `.github/workflows/check.yml`: runs the checker every 5 min from 12:00 to 04:59 UTC. `workflow_dispatch` with
+  `test: true` sends a test push. `tests.yml` runs the unit tests on push.
+- `tools/make_icons.py`: generates `icon-*.png` and `badge-72.png`. Edit the script and rerun it. Don't hand-edit the PNGs.
+
+### Data: Acartia
+
+- `GET https://acartia.io/api/v1/sightings/current` needs no key, sends CORS `*`, and returns about the last 7 days (~200 rows).
+- Fields used: `entry_id`, `created` (**UTC**, `"YYYY-MM-DD HH:MM:SS"`), `latitude`, `longitude`, `type`
+  ("Southern Resident Orca", "Orca", "Humpback", "Gray Whale", "Unspecified", …), `no_sighted`, and
+  `data_source_comments`, which is free text starting with `[Orca Network]` and is where the travel direction comes from.
+- Most rows come from Orca Network via Conserve.io's Spotter API. Reports land about 5 min after they're made.
+- No other public API was found: Whale Alert, Happywhale and WRAS have none.
+
+### Alerts: how they reach the phone
+
+1. The app subscribes with the VAPID public key (`VAPID_PUBLIC` in `index.html`). It then shows an "alert code",
+   which is base64url JSON `{s: PushSubscription, p: prefs}`.
+2. The user pastes the code as a line in the `ALERT_DEVICES` repo secret. Lines starting with `#` are ignored, and the
+   secret currently holds only that placeholder comment.
+3. The checker reads `ALERT_DEVICES` and `VAPID_PRIVATE` and saves which reports it has already alerted on to
+   `state.json` on the **`state` branch**. It only commits when something changes.
+
+- Secrets can't be read back. The VAPID private key exists only in the secret. If it has to change, make a new
+  P-256 pair (see README), update both halves, and every phone must re-subscribe.
+- Changing prefs in the app gives a new code, because prefs travel inside the code. The app shows a banner when
+  the copied code is out of date.
+- Alert rules: a report counts if it's under 90 min old. "Near" means within `near_km`. "Coming" means within
+  `watch_km` with a parsed heading whose straight-line path passes within `near_km`. At most one push per device
+  per run. "Still near" updates follow `repeat_min`, and an encounter counts as new after a 3 h gap.
+- The direction parsing and flat-earth distance maths are **duplicated** in `index.html` and `check.py`. Keep them in step.
+
+### Gotchas found while building
+
+- CARTO basemap tiles now need an API key, so the map uses `tile.openstreetmap.org`, inverted with a CSS filter in dark mode.
+- py_vapid rejects a `sub` claim with a path. Use an origin only (`https://liamrock.github.io`), or a `mailto:` address (don't put the user's real email in a public repo).
+- The Claude desktop browser pane doesn't run service workers, so the Notifications card can't be tested there
+  (it times out after 6 s and shows a message). Test push on a real phone.
+- GitHub turns off scheduled workflows in public repos after 60 days without activity. The workflow calls
+  the "enable workflow" API each run to prevent that.
+- To test the status cards locally, serve with `python -m http.server 8765`, then in the console set
+  `data = {at: Date.now(), rows: normalize([...])}; render();` with fake fresh rows.
+
+### Status (2026-11-26)
+
+- Done: app, map, alert settings, checker, tests, Pages, secrets, `state` branch. A manual checker run succeeded
+  ("No devices registered yet").
+- **Not yet verified:** a real push reaching a phone. Nobody has registered a device yet.
+- Ideas not built: use the Orcasound hydrophone detections as an early hint; sightings history beyond 7 days
+  (Acartia's other endpoints need a token); a ferry-route viewpoint (Edmonds–Kingston).
+
+## Before committing
 
 ```sh
 python -m unittest discover checker/tests
