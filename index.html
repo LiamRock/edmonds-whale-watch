@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12202a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Whale Watch">
+<title>Whale Watch</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#eef3f5; --surface:#ffffff; --raise:#e3ebee; --ink:#10202a; --muted:#5b6d77; --line:#d3dee3;
+  --accent:#0a7389; --accent-ink:#ffffff; --accent-soft:rgba(10,115,137,.12);
+  --near:#0f7a4f; --near-soft:rgba(15,122,79,.12); --coming:#a65a00; --coming-soft:rgba(166,90,0,.12);
+  --orca:#d9473a; --humpback:#2f7fd0; --gray:#7d848f; --minke:#1f9670; --other:#9a62c8;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0a1317; --surface:#12202a; --raise:#1a2c37; --ink:#e4eef2; --muted:#8ea3ad; --line:#213440;
+  --accent:#4cc3da; --accent-ink:#03202a; --accent-soft:rgba(76,195,218,.15);
+  --near:#5fd6a1; --near-soft:rgba(95,214,161,.13); --coming:#f2b265; --coming-soft:rgba(242,178,101,.14);
+  --orca:#ff7a6b; --humpback:#6aaeff; --gray:#a7afb9; --minke:#56d0a6; --other:#c79cf0;
+  color-scheme:dark;}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--sans);-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.ic{width:24px;height:24px;display:block;flex:none}
+
+header{position:sticky;top:0;z-index:1000;background:var(--surface);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left))}
+.hrow{display:flex;align-items:center;gap:6px;min-height:56px}
+.htitle{flex:1;min-width:0;padding:0 8px}
+.htitle h1{margin:0;font:700 19px/1.2 var(--sans)}
+.hsub{color:var(--muted);font-size:13px;line-height:1.3}
+.hbtn{width:44px;height:44px;border:0;border-radius:50%;background:none;display:grid;place-items:center}
+.hbtn:active{background:var(--raise)}
+.hbtn.spin .ic{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tabs{display:flex}
+.tabs button{flex:1;border:0;background:none;padding:6px 0;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;border-bottom:3px solid transparent}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+
+.app{max-width:760px;margin:0 auto;padding:0 max(14px,env(safe-area-inset-left)) calc(40px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-right))}
+h3{font:700 12px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:22px 0 8px}
+p{margin:6px 0}
+.sub{color:var(--muted);font-size:13px}
+
+/* status card */
+.status{margin-top:14px;border-radius:16px;padding:16px;background:var(--surface);border:1px solid var(--line)}
+.status.near{background:var(--near-soft);border-color:var(--near)}
+.status.coming{background:var(--coming-soft);border-color:var(--coming)}
+.status .kicker{font:700 12px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+.status.near .kicker{color:var(--near)} .status.coming .kicker{color:var(--coming)}
+.status h2{margin:6px 0 4px;font:800 24px/1.15 var(--sans)}
+.status .note{margin:8px 0 2px;font-size:15px}
+.status .facts{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:13px;margin-top:6px}
+.status .facts b{color:var(--ink);font-weight:600}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:10px 16px;font-weight:600;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.status.near .btn.primary{background:var(--near);border-color:var(--near);color:var(--surface)}
+.btn:active{filter:brightness(.92)}
+.btn .ic{width:18px;height:18px}
+
+/* filters */
+.seg{display:inline-flex;background:var(--raise);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:none;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 4px}
+
+/* list */
+.day{font:700 13px/1 var(--sans);color:var(--muted);margin:18px 2px 8px}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;text-align:left}
+.row.flash{animation:flash 2.4s ease-out}
+@keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;margin-top:5px}
+.row .main{flex:1;min-width:0}
+.row .top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.row .kind{font-weight:700}
+.row .when{color:var(--muted);font-size:13px}
+.row .txt{margin-top:2px;font-size:14px;overflow-wrap:anywhere}
+.row .meta{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:4px;align-items:center}
+.arrow{display:inline-block;width:14px;height:14px;vertical-align:-2px}
+.chip{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--raise);color:var(--muted)}
+.chip.near{background:var(--near-soft);color:var(--near)}
+.empty{color:var(--muted);text-align:center;padding:28px 10px}
+
+/* map */
+#mapwrap{position:relative;margin:14px 0 0;border-radius:14px;overflow:hidden;border:1px solid var(--line);height:calc(100vh - 230px);height:calc(100dvh - 230px - env(safe-area-inset-top));min-height:320px}
+#map{position:absolute;inset:0;background:var(--raise)}
+@media (prefers-color-scheme:dark){#map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
+.leaflet-popup-content{font:14px/1.4 var(--sans);margin:10px 12px}
+.leaflet-popup-content b{font-weight:700}
+.maplegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:8px}
+.maplegend span{display:inline-flex;align-items:center;gap:5px}
+.maplegend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+
+/* settings */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.field{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.field:first-child{margin-top:0}
+.field label,.lab{font-weight:600}
+.field .hint{color:var(--muted);font-size:13px}
+.inline{display:flex;align-items:center;gap:10px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select{border:1px solid var(--line);background:var(--raise);border-radius:10px;padding:9px 10px}
+.checks{display:flex;flex-wrap:wrap;gap:8px}
+.checks label{display:inline-flex;align-items:center;gap:6px;background:var(--raise);border-radius:999px;padding:6px 12px;font-weight:600;font-size:14px}
+.checks input{accent-color:var(--accent);margin:0}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.switch input{width:22px;height:22px;accent-color:var(--accent)}
+.steps{margin:6px 0 0;padding-left:22px}
+.steps li{margin:8px 0}
+.code{font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;background:var(--raise);border-radius:10px;padding:10px;word-break:break-all;max-height:120px;overflow:auto;user-select:all;-webkit-user-select:all}
+.banner{border-radius:12px;padding:10px 12px;background:var(--accent-soft);font-size:14px;margin:10px 0}
+.banner.warn{background:var(--coming-soft)}
+.ok{color:var(--near);font-weight:600}.bad{color:var(--orca);font-weight:600}
+footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;z-index:2000;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-now" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 16c2 0 2-1.5 4.5-1.5S10 16 12 16s2.5-1.5 4.5-1.5S19 16 21 16M3 20c2 0 2-1.5 4.5-1.5S10 20 12 20s2.5-1.5 4.5-1.5S19 20 21 20M12 12c-1-3-4-5-7-5 3 0 5-1 7-4 2 3 4 4 7 4-3 0-6 2-7 5z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3v-1H6v1H3zM5 11h14"/><circle cx="7.5" cy="13.5" r="1" fill="currentColor"/><circle cx="16.5" cy="13.5" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 19 20 12 16 5 20z"/></symbol>
+</svg>
+
+<header>
+  <div class="hrow">
+    <div class="htitle"><h1>Whale Watch</h1><div class="hsub" id="hsub">Loading sightings…</div></div>
+    <button class="hbtn" id="refresh" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button>
+  </div>
+  <nav class="tabs">
+    <button data-tab="now" class="on"><svg class="ic"><use href="#i-now"/></svg>Now</button>
+    <button data-tab="map"><svg class="ic"><use href="#i-map"/></svg>Map</button>
+    <button data-tab="alerts"><svg class="ic"><use href="#i-bell"/></svg>Alerts</button>
+  </nav>
+</header>
+
+<main class="app">
+  <section id="tab-now">
+    <div id="status" class="status"><div class="kicker">Checking</div><h2>Looking for whales…</h2></div>
+    <div class="filters">
+      <div class="seg" id="scope"><button data-v="near" class="on">Nearby</button><button data-v="all">Whole Salish Sea</button></div>
+      <div class="seg" id="win"><button data-v="1">24 h</button><button data-v="3">3 days</button><button data-v="7" class="on">7 days</button></div>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <section id="tab-map" hidden>
+    <div class="filters" style="margin-top:14px">
+      <div class="seg" id="mwin"><button data-v="0.25">6 h</button><button data-v="1" class="on">24 h</button><button data-v="3">3 days</button><button data-v="7">7 days</button></div>
+    </div>
+    <div id="mapwrap"><div id="map"></div></div>
+    <div class="maplegend" id="legend"></div>
+  </section>
+
+  <section id="tab-alerts" hidden>
+    <h3>Your spot</h3>
+    <div class="card">
+      <div class="field">
+        <label for="home">Watch for whales near</label>
+        <select id="home"></select>
+        <span class="hint" id="homehint"></span>
+      </div>
+      <div class="field">
+        <label for="near">"Whales here" distance: <span id="nearv"></span></label>
+        <input type="range" id="near" min="2" max="20" step="1">
+        <span class="hint">Close enough to see from shore with binoculars. 8 km covers Kingston to Point Wells.</span>
+      </div>
+      <div class="field">
+        <div class="switch"><label for="approaching">Heads-up when whales are heading my way</label><input type="checkbox" id="approaching"></div>
+        <span class="hint">Uses the direction in the report ("southbound", "NB") to guess whether they'll pass by.</span>
+      </div>
+      <div class="field" id="watchf">
+        <label for="watch">Heads-up range: <span id="watchv"></span></label>
+        <input type="range" id="watch" min="10" max="60" step="5">
+      </div>
+      <div class="field">
+        <label for="repeat">While they're here, update me</label>
+        <select id="repeat"><option value="30">every 30 min</option><option value="45">every 45 min</option><option value="90">every 90 min</option><option value="0">never, just the first alert</option></select>
+      </div>
+      <div class="field">
+        <span class="lab">Species</span>
+        <div class="checks" id="species"></div>
+      </div>
+    </div>
+
+    <h3>Notifications</h3>
+    <div class="card" id="push"></div>
+
+    <h3>Alert checker</h3>
+    <div class="card">
+      <p id="health" class="sub">Checking…</p>
+      <p class="sub">Every 5 minutes during daylight a GitHub Action checks for new reports and sends the alerts. GitHub sometimes runs it a few minutes late.</p>
+    </div>
+  </section>
+
+  <footer>Sightings from the <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative: Orca Network, Whale Alert and other community reports. Please give whales space: stay 1,000 yards from Southern Residents on the water.</footer>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const API = 'https://acartia.io/api/v1/sightings/current';
+const REPO = 'LiamRock/edmonds-whale-watch';
+const VAPID_PUBLIC = 'BHx3SlLgEJmCauG10Cs3wn_bV1YrkrgO9eHrJ_qP91BZVBGy7MnTKjC7uxcAmRTkT26Nl6u-ieJ2pCkLb6LVhVw';
+const FRESH_MIN = 90, SPEED_KMH = 7;
+
+const PLACES = [
+  {name:'Edmonds', lat:47.8110, lon:-122.3860},
+  {name:'Richmond Beach', lat:47.7647, lon:-122.3853},
+  {name:'Mukilteo', lat:47.9487, lon:-122.3058},
+  {name:'Kingston', lat:47.7967, lon:-122.4960},
+  {name:'Golden Gardens', lat:47.6930, lon:-122.4040},
+];
+// Shore spots with a good view of the water, for "drive here".
+const VIEWPOINTS = [
+  {name:"Brackett's Landing, Edmonds", lat:47.8148, lon:-122.3866},
+  {name:'Sunset Ave overlook, Edmonds', lat:47.8196, lon:-122.3868},
+  {name:'Edmonds Fishing Pier', lat:47.8091, lon:-122.3885},
+  {name:'Marina Beach Park, Edmonds', lat:47.8032, lon:-122.3925},
+  {name:'Meadowdale Beach Park (15 min walk down)', lat:47.8573, lon:-122.3348},
+  {name:'Picnic Point Park', lat:47.8803, lon:-122.3297},
+  {name:'Mukilteo Lighthouse Park', lat:47.9487, lon:-122.3058},
+  {name:'Richmond Beach Saltwater Park', lat:47.7647, lon:-122.3853},
+  {name:'Carkeek Park', lat:47.7121, lon:-122.3769},
+  {name:'Golden Gardens Park', lat:47.6930, lon:-122.4040},
+  {name:'Kingston ferry dock', lat:47.7967, lon:-122.4960},
+  {name:'Point No Point Lighthouse', lat:47.9122, lon:-122.5266},
+];
+const SPECIES = [
+  {k:'orca', label:'Orcas'}, {k:'humpback', label:'Humpbacks'}, {k:'gray', label:'Gray whales'},
+  {k:'minke', label:'Minkes'}, {k:'other', label:'Other / unknown'},
+];
+const DEFAULTS = {name:'Edmonds', lat:47.8110, lon:-122.3860, near_km:8, watch_km:30, approaching:true, repeat_min:45, species:SPECIES.map(s=>s.k)};
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let prefs = Object.assign({}, DEFAULTS, load('ww-prefs', {}));
+let ui = Object.assign({scope:'near', win:7, mwin:1, tab:'now'}, load('ww-ui', {}));
+let data = load('ww-cache', null); // {at, rows}
+let lastFetch = 0, fetching = false;
+
+/* ---------- direction and geometry (mirrors checker/check.py) ---------- */
+const COMPASS = {n:0,nne:22.5,ne:45,ene:67.5,e:90,ese:112.5,se:135,sse:157.5,s:180,ssw:202.5,sw:225,wsw:247.5,w:270,wnw:292.5,nw:315,nnw:337.5};
+const WORDS = {north:'n',south:'s',east:'e',west:'w',northeast:'ne',northwest:'nw',southeast:'se',southwest:'sw'};
+const W = '(north|south|east|west|northeast|northwest|southeast|southwest|north-east|north-west|south-east|south-west)';
+const A = '(nnw|nne|ene|ese|sse|ssw|wsw|wnw|ne|nw|se|sw|n|s|e|w)';
+const DIR_PATTERNS = [
+  /\b([NSEW]{1,3})B\b/,
+  new RegExp('\\b' + A + '[\\s-]*bound\\b', 'i'),
+  new RegExp('\\b' + W + '[\\s-]*bound\\b', 'i'),
+  new RegExp('\\b(?:heading|headed|trending|trend|travel+ing|moving|going|swimming)\\s+(?:to(?:wards?)?\\s+the\\s+)?' + W + '\\b', 'i'),
+];
+function headingOf(text) {
+  let best = null;
+  for (const re of DIR_PATTERNS) {
+    const m = re.exec(text || '');
+    if (m && (!best || m.index < best.i)) best = {i:m.index, t:m[1]};
+  }
+  if (!best) return null;
+  let t = best.t.toLowerCase().replace('-', '');
+  t = WORDS[t] || t;
+  return t in COMPASS ? COMPASS[t] : null;
+}
+function speciesOf(kind) {
+  const k = (kind || '').toLowerCase();
+  if (k.includes('orca') || k.includes('killer')) return 'orca';
+  if (k.includes('humpback')) return 'humpback';
+  if (k.includes('minke')) return 'minke';
+  if (k.includes('gray') || k.includes('grey')) return 'gray';
+  return 'other';
+}
+function offsetKm(lat0, lon0, lat, lon) {
+  return [(lon - lon0) * 111.32 * Math.cos(lat0 * Math.PI / 180), (lat - lat0) * 110.57];
+}
+const distKm = (a, b) => Math.hypot(...offsetKm(a.lat, a.lon, b.lat, b.lon));
+const compass = d => ['N','NE','E','SE','S','SW','W','NW'][Math.floor(((d % 360) + 360 + 22.5) / 45) % 8];
+function assess(s) {
+  const [x, y] = offsetKm(prefs.lat, prefs.lon, s.lat, s.lon);
+  const out = {dist:Math.hypot(x, y), bearing:(Math.atan2(x, y) * 180 / Math.PI + 360) % 360, heading:headingOf(s.note), approach:null};
+  if (out.heading != null && out.dist > 0) {
+    const h = out.heading * Math.PI / 180, hx = Math.sin(h), hy = Math.cos(h);
+    const along = -(x * hx + y * hy), cross = Math.abs(x * hy - y * hx);
+    if (along > 0) out.approach = {along, cross, eta:along / SPEED_KMH * 60};
+  }
+  return out;
+}
+
+/* ---------- formatting ---------- */
+const LABEL = {orca:'Orcas', humpback:'Humpback', gray:'Gray whale', minke:'Minke whale', other:'Whale'};
+function kindLabel(s) {
+  if (/southern resident/i.test(s.kind)) return 'Southern Resident orcas';
+  if (/bigg|transient/i.test(s.kind)) return "Bigg's orcas";
+  if (s.sp === 'other' && s.kind && !/unspecified/i.test(s.kind)) return s.kind;
+  return s.sp === 'other' ? 'Unidentified whales' : LABEL[s.sp];
+}
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  if (m < 60 * 24) return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm ago';
+  const d = Math.round(m / 1440);
+  return d === 1 ? 'yesterday' : d + ' days ago';
+}
+function dur(min) {
+  min = Math.max(5, Math.round(min / 5) * 5);
+  return min < 60 ? min + ' min' : Math.floor(min / 60) + 'h' + (min % 60 ? ' ' + String(min % 60).padStart(2, '0') + 'm' : '');
+}
+const clock = ms => new Date(ms).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+function dayName(ms) {
+  const d = new Date(ms), t = new Date();
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(t) - day(d)) / 864e5);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString([], {weekday:'long', month:'short', day:'numeric'});
+}
+const km = d => d < 10 ? d.toFixed(1) + ' km' : Math.round(d) + ' km';
+const arrow = h => h == null ? '' : `<svg class="arrow" style="transform:rotate(${h}deg)"><use href="#i-arrow"/></svg>`;
+const spColor = sp => `var(--${sp})`;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); }
+
+/* ---------- data ---------- */
+function normalize(raw) {
+  const rows = [];
+  for (const r of raw) {
+    const t = Date.parse(String(r.created || '').replace(' ', 'T') + 'Z');
+    const lat = +r.latitude, lon = +r.longitude;
+    if (!isFinite(t) || !isFinite(lat) || !isFinite(lon)) continue;
+    const note = String(r.data_source_comments || '');
+    const src = (note.match(/^\s*\[([^\]]+)\]/) || [])[1] || r.data_source_entity || r.data_source_name || '';
+    rows.push({id:r.entry_id || r.ssemmi_id, t, lat, lon, kind:r.type || '', sp:speciesOf(r.type), count:r.no_sighted,
+      note:note.replace(/^\s*\[[^\]]+\]\s*/, '').trim(), src, photo:r.photo_url || ''});
+  }
+  rows.sort((a, b) => b.t - a.t);
+  return rows;
+}
+async function refresh(manual) {
+  if (fetching) return;
+  fetching = true; $('#refresh').classList.add('spin');
+  try {
+    const res = await fetch(API, {cache:'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    data = {at:Date.now(), rows:normalize(await res.json())};
+    lastFetch = Date.now();
+    try { save('ww-cache', data); } catch {}
+    if (manual) toast('Up to date');
+  } catch (e) {
+    if (manual) toast("Couldn't reach Acartia");
+    console.warn(e);
+  } finally {
+    fetching = false; $('#refresh').classList.remove('spin');
+    render();
+  }
+}
+const allowed = s => prefs.species.includes(s.sp);
+function enriched() {
+  return (data?.rows || []).filter(allowed).map(s => Object.assign({}, s, {a:assess(s)}));
+}
+
+/* ---------- now tab ---------- */
+function bestViewpoint(s) {
+  // Aim for where they'll be in ~20 minutes if we know which way they're going.
+  let target = {lat:s.lat, lon:s.lon};
+  if (s.a.heading != null) {
+    const ahead = Math.min(SPEED_KMH / 3, s.a.approach ? s.a.approach.along : SPEED_KMH / 3);
+    const h = s.a.heading * Math.PI / 180;
+    target = {lat:s.lat + Math.cos(h) * ahead / 110.57, lon:s.lon + Math.sin(h) * ahead / (111.32 * Math.cos(s.lat * Math.PI / 180))};
+  }
+  const home = {lat:prefs.lat, lon:prefs.lon};
+  const pool = VIEWPOINTS.filter(v => distKm(v, home) <= Math.max(prefs.near_km * 1.5, 10));
+  if (!pool.length) return {name:prefs.name, lat:prefs.lat, lon:prefs.lon};
+  return pool.reduce((b, v) => distKm(v, target) < distKm(b, target) ? v : b);
+}
+const directions = v => `https://www.google.com/maps/dir/?api=1&destination=${v.lat},${v.lon}&travelmode=driving`;
+
+function renderStatus(list) {
+  const el = $('#status');
+  const now = Date.now();
+  const fresh = list.filter(s => now - s.t <= FRESH_MIN * 60000 && s.t - now < 30 * 60000);
+  const near = fresh.filter(s => s.a.dist <= prefs.near_km);
+  const coming = fresh.filter(s => s.a.dist > prefs.near_km && s.a.dist <= prefs.watch_km && s.a.approach && s.a.approach.cross <= prefs.near_km)
+    .sort((a, b) => (a.a.approach.eta + (now - a.t) / 6e4) - (b.a.approach.eta + (now - b.t) / 6e4));
+  const facts = s => `<div class="facts"><span><b>${km(s.a.dist)} ${compass(s.a.bearing)}</b> of ${esc(prefs.name)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} heading <b>${compass(s.a.heading)}</b></span>` : ''}<span>reported <b>${ago(s.t)}</b> (${clock(s.t)})</span></div>`;
+  const drive = s => { const v = bestViewpoint(s); return `<a class="btn primary" href="${directions(v)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-car"/></svg>Drive to ${esc(v.name.replace(/ \(.*\)$/, ''))}</a>`; };
+  const mapBtn = s => `<button class="btn" data-focus="${esc(s.id)}"><svg class="ic"><use href="#i-map"/></svg>Map</button>`;
+
+  if (near.length) {
+    const s = near[0];
+    el.className = 'status near';
+    el.innerHTML = `<div class="kicker">Whales here now</div><h2>${esc(kindLabel(s))} near ${esc(prefs.name)}</h2>
+      <p class="note">${esc(s.note) || 'No details given.'}</p>${facts(s)}
+      ${near.length > 1 ? `<div class="facts"><span>${near.length} reports nearby in the last ${FRESH_MIN} min</span></div>` : ''}
+      <div class="actions">${drive(s)}${mapBtn(s)}</div>`;
+  } else if (coming.length) {
+    const s = coming[0];
+    const eta = Math.max(5, s.a.approach.eta - (now - s.t) / 6e4);
+    el.className = 'status coming';
+    el.innerHTML = `<div class="kicker">Heading your way</div><h2>${esc(kindLabel(s))} could pass ${esc(prefs.name)} in ~${dur(eta)}</h2>
+      <p class="note">${esc(s.note) || 'No details given.'}</p>${facts(s)}
+      <div class="facts"><span>Rough guess at ${SPEED_KMH} km/h. Whales turn around a lot.</span></div>
+      <div class="actions">${drive(s)}${mapBtn(s)}</div>`;
+  } else {
+    const last = list.find(s => s.a.dist <= prefs.near_km);
+    el.className = 'status';
+    el.innerHTML = `<div class="kicker">All quiet</div><h2>No whales near ${esc(prefs.name)} right now</h2>
+      <p class="sub">${data ? (last ? `Last seen nearby ${ago(last.t)}: ${esc(kindLabel(last))}, ${/^(Today|Yesterday)$/.test(dayName(last.t)) ? dayName(last.t).toLowerCase() : 'on ' + dayName(last.t)} at ${clock(last.t)}.` : `None reported within ${prefs.near_km} km in the last week.`) : 'Waiting for the first update…'}</p>
+      ${last ? `<div class="actions">${mapBtn(last)}</div>` : ''}`;
+  }
+}
+
+function renderList(list) {
+  const el = $('#list');
+  const since = Date.now() - ui.win * 864e5;
+  const rows = list.filter(s => s.t >= since && (ui.scope === 'all' || s.a.dist <= prefs.watch_km));
+  if (!data) { el.innerHTML = '<p class="empty">Loading…</p>'; return; }
+  if (!rows.length) { el.innerHTML = `<p class="empty">No ${ui.scope === 'all' ? '' : 'nearby '}sightings in this time.</p>`; return; }
+  let html = '', day = '';
+  for (const s of rows) {
+    const d = dayName(s.t);
+    if (d !== day) { if (day) html += '</div>'; html += `<div class="day">${esc(d)}</div><div class="list">`; day = d; }
+    const isNear = s.a.dist <= prefs.near_km;
+    html += `<button class="row" data-focus="${esc(s.id)}" id="r-${esc(s.id)}">
+      <span class="dot" style="background:${spColor(s.sp)}"></span>
+      <span class="main">
+        <span class="top"><span class="kind">${esc(kindLabel(s))}</span><span class="when">${clock(s.t)}${s.count > 1 ? ' · ' + s.count + ' seen' : ''}</span></span>
+        <span class="txt" style="display:block">${esc(s.note) || '<span class="sub">No details</span>'}</span>
+        <span class="meta">${isNear ? '<span class="chip near">Near ' + esc(prefs.name) + '</span>' : ''}<span>${km(s.a.dist)} ${compass(s.a.bearing)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} ${compass(s.a.heading)}-bound</span>` : ''}${s.src ? `<span>${esc(s.src)}</span>` : ''}</span>
+      </span></button>`;
+  }
+  el.innerHTML = html + '</div>';
+}
+
+/* ---------- map tab ---------- */
+let map = null, layer = null, homeLayer = null, leafletLoading = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (leafletLoading) return leafletLoading;
+  leafletLoading = new Promise((ok, fail) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+    const js = document.createElement('script');
+    js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    js.onload = ok; js.onerror = () => { leafletLoading = null; fail(new Error('map library')); };
+    document.head.appendChild(js);
+  });
+  return leafletLoading;
+}
+const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+async function renderMap(focusId) {
+  try { await loadLeaflet(); } catch { $('#map').innerHTML = '<p class="empty">The map needs a connection the first time.</p>'; return; }
+  if (!map) {
+    map = L.map('map', {zoomControl:true, attributionControl:true}).setView([prefs.lat, prefs.lon], 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom:18,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    homeLayer = L.layerGroup().addTo(map);
+  }
+  homeLayer.clearLayers();
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  L.circle([prefs.lat, prefs.lon], {radius:prefs.near_km * 1000, color:accent, weight:1.5, fillOpacity:.06}).addTo(homeLayer);
+  if (prefs.approaching) L.circle([prefs.lat, prefs.lon], {radius:prefs.watch_km * 1000, color:accent, weight:1, dashArray:'4 6', fill:false}).addTo(homeLayer);
+  L.circleMarker([prefs.lat, prefs.lon], {radius:6, color:'#fff', weight:2, fillColor:accent, fillOpacity:1}).bindPopup(`<b>${esc(prefs.name)}</b>`).addTo(homeLayer);
+
+  layer.clearLayers();
+  const since = Date.now() - ui.mwin * 864e5;
+  const list = enriched().filter(s => s.t >= since || s.id === focusId);
+  const css = getComputedStyle(document.documentElement);
+  const span = ui.mwin * 864e5;
+  let focusMarker = null;
+  for (const s of list.slice().reverse()) {
+    const age = Math.min(1, (Date.now() - s.t) / span);
+    const m = L.circleMarker([s.lat, s.lon], {radius:s === list[0] ? 9 : 6, color:dark() ? '#000' : '#fff', weight:1, fillColor:css.getPropertyValue('--' + s.sp).trim(), fillOpacity:1 - age * .7}).addTo(layer);
+    const v = bestViewpoint(s);
+    m.bindPopup(`<b>${esc(kindLabel(s))}</b><br>${clock(s.t)}, ${ago(s.t)}<br>${esc(s.note)}<br><span style="opacity:.7">${km(s.a.dist)} ${compass(s.a.bearing)} of ${esc(prefs.name)}${s.a.heading != null ? ', heading ' + compass(s.a.heading) : ''}</span><br><a href="${directions(v)}" target="_blank" rel="noopener">Drive to ${esc(v.name)}</a>`);
+    if (s.id === focusId) focusMarker = m;
+  }
+  setTimeout(() => {
+    map.invalidateSize();
+    if (focusMarker) { map.setView(focusMarker.getLatLng(), 12); focusMarker.openPopup(); }
+  }, 60);
+  $('#legend').innerHTML = SPECIES.filter(s => prefs.species.includes(s.k)).map(s => `<span><i style="background:${spColor(s.k)}"></i>${s.label}</span>`).join('') + '<span>Faded = older</span>';
+}
+
+/* ---------- alerts tab ---------- */
+const serverPrefs = () => ({name:prefs.name, lat:+prefs.lat.toFixed(4), lon:+prefs.lon.toFixed(4), near_km:prefs.near_km, watch_km:prefs.watch_km, approaching:prefs.approaching, repeat_min:prefs.repeat_min, species:prefs.species});
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+function renderSettings() {
+  const sel = $('#home');
+  const custom = !PLACES.some(p => p.name === prefs.name);
+  sel.innerHTML = PLACES.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('') +
+    (custom ? `<option value="__here">${esc(prefs.name)}</option>` : '') + '<option value="__locate">Use my current location…</option>';
+  sel.value = custom ? '__here' : prefs.name;
+  $('#homehint').textContent = `${prefs.lat.toFixed(4)}, ${prefs.lon.toFixed(4)}`;
+  $('#near').value = prefs.near_km; $('#nearv').textContent = prefs.near_km + ' km';
+  $('#watch').value = prefs.watch_km; $('#watchv').textContent = prefs.watch_km + ' km';
+  $('#approaching').checked = prefs.approaching; $('#watchf').hidden = !prefs.approaching;
+  $('#repeat').value = String(prefs.repeat_min);
+  $('#species').innerHTML = SPECIES.map(s => `<label><input type="checkbox" value="${s.k}" ${prefs.species.includes(s.k) ? 'checked' : ''}><span class="dot" style="background:${spColor(s.k)};margin:0;width:10px;height:10px"></span>${s.label}</label>`).join('');
+  renderPush();
+}
+function setPrefs(p) { prefs = Object.assign(prefs, p); save('ww-prefs', prefs); render(); renderSettings(); }
+
+async function renderPush() {
+  const el = $('#push');
+  const code = load('ww-code', null);
+  const secretUrl = `https://github.com/${REPO}/settings/secrets/actions/ALERT_DEVICES`;
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (isIOS && !standalone) {
+    el.innerHTML = `<p><b>First, add this app to your home screen.</b> iPhones only send web app notifications to apps on the home screen.</p>
+      <ol class="steps"><li>Tap the <b>Share</b> button in Safari.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Open Whale Watch from the home screen and come back here.</li></ol>`;
+    return;
+  }
+  if (!supported) { el.innerHTML = '<p>This browser can’t receive push notifications. Try Chrome on Android or Safari on iPhone (from the home screen).</p>'; return; }
+  const perm = Notification.permission;
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 6000))]);
+  if (!reg) { el.innerHTML = '<p>The app’s background worker didn’t start, so it can’t receive alerts. Reload the app and try again.</p>'; return; }
+  const sub = await reg.pushManager.getSubscription();
+  if (perm === 'denied') { el.innerHTML = '<p class="bad">Notifications are blocked for this app.</p><p class="sub">Turn them back on in your phone’s settings for this site or app, then reopen it.</p>'; return; }
+  if (!sub) {
+    el.innerHTML = `<p>Get a notification when whales are near ${esc(prefs.name)}, even when the app is closed.</p>
+      <div class="actions"><button class="btn primary" id="enable"><svg class="ic"><use href="#i-bell"/></svg>Turn on alerts</button></div>`;
+    $('#enable').onclick = enablePush;
+    return;
+  }
+  const current = makeCode(sub);
+  const changed = !!code && current !== code;
+  el.innerHTML = `<p class="ok">Notifications are allowed on this phone.</p>
+    ${changed ? '<div class="banner warn">You changed your alert settings. Copy the new code below and replace the old one in GitHub so the checker uses them.</div>' : ''}
+    <p><b>Your alert code</b>. The checker needs it to reach this phone:</p>
+    <div class="code" id="code">${esc(current)}</div>
+    <div class="actions"><button class="btn primary" id="copy">Copy code</button><a class="btn" href="${secretUrl}" target="_blank" rel="noopener">Open GitHub secret</a></div>
+    <ol class="steps sub">
+      <li>Copy the code.</li>
+      <li>Open the <b>ALERT_DEVICES</b> secret on GitHub and paste it as its own line (one line per phone), replacing this phone's old code if there is one.</li>
+      <li>Save. Alerts start with the next check.</li>
+    </ol>
+    <div class="actions"><button class="btn" id="test">Test notification on this phone</button><button class="btn" id="off">Turn off</button></div>`;
+  $('#copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(current); } catch { const r = document.createRange(); r.selectNodeContents($('#code')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
+    save('ww-code', current); toast('Copied'); renderPush();
+  };
+  $('#test').onclick = () => reg.showNotification('Orcas near ' + prefs.name + ' now!', {body:'This is what an alert looks like.\n3.2 km W · heading S · 4 min ago', icon:'icon-192.png', badge:'badge-72.png', tag:'test'});
+  $('#off').onclick = async () => { await sub.unsubscribe(); localStorage.removeItem('ww-code'); toast('Alerts off on this phone'); renderPush(); };
+}
+function makeCode(sub) {
+  return b64url(new TextEncoder().encode(JSON.stringify({s:sub.toJSON(), p:serverPrefs()})));
+}
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { renderPush(); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:fromB64url(VAPID_PUBLIC)});
+    localStorage.removeItem('ww-code'); // nothing copied for this subscription yet
+    renderPush();
+  } catch (e) { toast('Couldn’t turn on alerts: ' + e.message); }
+}
+async function renderHealth() {
+  const el = $('#health');
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/check.yml/runs?per_page=1&status=completed`);
+    const j = await r.json();
+    const run = j.workflow_runs && j.workflow_runs[0];
+    if (!run) { el.textContent = 'The checker hasn’t run yet.'; return; }
+    const t = Date.parse(run.updated_at);
+    const good = run.conclusion === 'success';
+    el.innerHTML = `<span class="${good ? 'ok' : 'bad'}">${good ? 'Working' : 'Last check failed'}</span> · last checked ${ago(t)} (${clock(t)}). <a href="${run.html_url}" target="_blank" rel="noopener">Details</a>`;
+  } catch { el.textContent = 'Couldn’t reach GitHub to check.'; }
+}
+
+/* ---------- shell ---------- */
+function render() {
+  const list = enriched();
+  renderStatus(list);
+  renderList(list);
+  if (ui.tab === 'map' && map) renderMap();
+  $('#hsub').textContent = data ? `${prefs.name} · updated ${ago(data.at)}${Date.now() - data.at > 10 * 60000 ? ' (offline?)' : ''}` : 'Loading sightings…';
+}
+function showTab(tab, focusId) {
+  ui.tab = tab; save('ww-ui', ui);
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  for (const t of ['now', 'map', 'alerts']) $('#tab-' + t).hidden = t !== tab;
+  if (tab === 'map') renderMap(focusId);
+  if (tab === 'alerts') { renderSettings(); renderHealth(); }
+  scrollTo(0, 0);
+}
+function seg(id, key, num) {
+  const el = $(id);
+  el.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(b.dataset.v) === String(ui[key])));
+  el.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    ui[key] = num ? +b.dataset.v : b.dataset.v; save('ww-ui', ui);
+    el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (key === 'mwin') renderMap(); else render();
+  };
+}
+
+document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
+$('#refresh').onclick = () => refresh(true);
+document.addEventListener('click', e => { const f = e.target.closest('[data-focus]'); if (f) showTab('map', f.dataset.focus); });
+seg('#scope', 'scope'); seg('#win', 'win', true); seg('#mwin', 'mwin', true);
+
+$('#home').onchange = e => {
+  const v = e.target.value;
+  if (v === '__locate') {
+    navigator.geolocation.getCurrentPosition(
+      p => setPrefs({name:'My spot', lat:p.coords.latitude, lon:p.coords.longitude}),
+      () => { toast('Couldn’t get your location'); renderSettings(); }, {enableHighAccuracy:true, timeout:15000});
+    return;
+  }
+  const p = PLACES.find(x => x.name === v); if (p) setPrefs({name:p.name, lat:p.lat, lon:p.lon});
+};
+$('#near').oninput = e => { $('#nearv').textContent = e.target.value + ' km'; };
+$('#near').onchange = e => setPrefs({near_km:+e.target.value, watch_km:Math.max(prefs.watch_km, +e.target.value + 5)});
+$('#watch').oninput = e => { $('#watchv').textContent = e.target.value + ' km'; };
+$('#watch').onchange = e => setPrefs({watch_km:Math.max(+e.target.value, prefs.near_km + 5)});
+$('#approaching').onchange = e => setPrefs({approaching:e.target.checked});
+$('#repeat').onchange = e => setPrefs({repeat_min:+e.target.value});
+$('#species').onchange = () => {
+  const on = [...document.querySelectorAll('#species input:checked')].map(i => i.value);
+  if (!on.length) { toast('Pick at least one'); renderSettings(); return; }
+  setPrefs({species:on});
+};
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastFetch > 60000) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(); }, 120000);
+setInterval(() => { if (!document.hidden) render(); }, 30000);
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+// Opened from a notification: show that sighting on the map.
+const focus = (location.hash.match(/^#s=(.+)$/) || [])[1];
+if (focus) history.replaceState(null, '', location.pathname);
+render();
+showTab(focus ? 'map' : ui.tab === 'alerts' ? 'alerts' : ui.tab, focus ? decodeURIComponent(focus) : undefined);
+refresh().then(() => { if (focus && ui.tab === 'map') renderMap(decodeURIComponent(focus)); });
+</script>
+</body>
+</html>

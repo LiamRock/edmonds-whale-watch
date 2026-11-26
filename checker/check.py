@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Whale alert checker.
+
+Runs on a schedule in GitHub Actions. Fetches current sightings from the Acartia
+data cooperative, works out which ones matter to each registered phone (close to
+its home spot, or heading toward it) and sends a Web Push notification.
+
+Environment:
+  ALERT_DEVICES   one alert code per line (copied from the app's Alerts tab)
+  VAPID_PRIVATE   VAPID private key (base64url, raw 32 bytes)
+  SEND_TEST       "true" to send a test notification to every device and stop
+
+Usage: check.py STATE_FILE
+"""
+
+import base64
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import time
+import urllib.request
+from datetime import datetime, timezone
+
+API = "https://acartia.io/api/v1/sightings/current"
+APP_URL = "https://liamrock.github.io/edmonds-whale-watch/"
+VAPID_SUB = "https://liamrock.github.io"  # contact for push services: an origin, no path
+
+DEFAULT_PREFS = {
+    "name": "Edmonds",
+    "lat": 47.8110,
+    "lon": -122.3860,
+    "near_km": 8,
+    "watch_km": 30,
+    "approaching": True,
+    "repeat_min": 45,  # "still there" updates at most this often; 0 turns them off
+    "species": ["orca", "humpback", "gray", "minke", "other"],
+}
+
+FRESH_MIN = 90  # reports older than this are too stale to drive for
+WATCH_REPEAT_MIN = 60  # "heading your way" alerts at most this often
+ENCOUNTER_GAP_MIN = 180  # a near alert after this long counts as a new encounter
+SPEED_KMH = 7.0  # rough whale travel speed, for the arrival estimate
+MAX_SEEN = 3000
+
+# 16-point compass, in degrees clockwise from north.
+COMPASS = {
+    "n": 0, "nne": 22.5, "ne": 45, "ene": 67.5, "e": 90, "ese": 112.5, "se": 135, "sse": 157.5,
+    "s": 180, "ssw": 202.5, "sw": 225, "wsw": 247.5, "w": 270, "wnw": 292.5, "nw": 315, "nnw": 337.5,
+}
+WORDS = {
+    "north": "n", "south": "s", "east": "e", "west": "w",
+    "northeast": "ne", "northwest": "nw", "southeast": "se", "southwest": "sw",
+}
+_word = r"(north|south|east|west|northeast|northwest|southeast|southwest|north-east|north-west|south-east|south-west)"
+_abbr = r"(nnw|nne|ene|ese|sse|ssw|wsw|wnw|ne|nw|se|sw|n|s|e|w)"
+DIR_PATTERNS = [
+    re.compile(r"\b([NSEW]{1,3})B\b"),  # NB, SB, NWB (case-sensitive so "sb" in words can't match)
+    re.compile(r"\b" + _abbr + r"[\s-]*bound\b", re.I),  # N bound, SE-bound
+    re.compile(r"\b" + _word + r"[\s-]*bound\b", re.I),  # northbound, south bound
+    re.compile(
+        r"\b(?:heading|headed|trending|trend|travel+ing|moving|going|swimming)\s+(?:to(?:wards?)?\s+the\s+)?" + _word + r"\b",
+        re.I,
+    ),
+]
+
+
+def heading_of(text):
+    """Travel direction mentioned in a report, in degrees, or None."""
+    best = None
+    for pat in DIR_PATTERNS:
+        m = pat.search(text or "")
+        if m and (best is None or m.start() < best[0]):
+            best = (m.start(), m.group(1))
+    if not best:
+        return None
+    tok = best[1].lower().replace("-", "")
+    tok = WORDS.get(tok, tok)
+    return COMPASS.get(tok)
+
+
+def species_of(kind):
+    k = (kind or "").lower()
+    if "orca" in k or "killer" in k:
+        return "orca"
+    for s in ("humpback", "minke"):
+        if s in k:
+            return s
+    if "gray" in k or "grey" in k:
+        return "gray"
+    return "other"
+
+
+def species_label(kind):
+    return {"orca": "Orcas", "humpback": "Humpback", "gray": "Gray whale", "minke": "Minke whale"}.get(
+        species_of(kind), "Whales"
+    )
+
+
+def offset_km(lat0, lon0, lat, lon):
+    """East/north offset in km of (lat, lon) from (lat0, lon0). Flat-earth, fine within ~50 km."""
+    x = (lon - lon0) * 111.32 * math.cos(math.radians(lat0))
+    y = (lat - lat0) * 110.57
+    return x, y
+
+
+def compass_name(deg):
+    names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    return names[int(((deg % 360) + 22.5) // 45) % 8]
+
+
+def assess(s, prefs):
+    """Distance, bearing and approach estimate of sighting s relative to the home spot."""
+    x, y = offset_km(prefs["lat"], prefs["lon"], s["latitude"], s["longitude"])
+    dist = math.hypot(x, y)
+    out = {"dist": dist, "bearing": math.degrees(math.atan2(x, y)) % 360, "heading": heading_of(s.get("data_source_comments"))}
+    out["approach"] = None
+    if out["heading"] is not None and dist > 0:
+        h = math.radians(out["heading"])
+        hx, hy = math.sin(h), math.cos(h)
+        along = -(x * hx + y * hy)  # km still to travel before passing closest to home
+        cross = abs(x * hy - y * hx)  # how close they would pass
+        if along > 0:
+            out["approach"] = {"along": along, "cross": cross, "eta_min": along / SPEED_KMH * 60}
+    return out
+
+
+def parse_time(s):
+    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+
+
+def clean_note(text):
+    return re.sub(r"^\s*\[[^\]]+\]\s*", "", text or "").strip()
+
+
+def ago(minutes):
+    minutes = max(0, int(round(minutes)))
+    if minutes < 1:
+        return "just now"
+    if minutes < 60:
+        return f"{minutes} min ago"
+    return f"{minutes // 60}h {minutes % 60:02d}m ago"
+
+
+def duration(minutes):
+    minutes = int(round(minutes / 5.0) * 5)
+    if minutes < 60:
+        return f"{max(minutes, 5)} min"
+    return f"{minutes // 60}h {minutes % 60:02d}m" if minutes % 60 else f"{minutes // 60}h"
+
+
+def parse_devices(raw):
+    devices = []
+    for line in (raw or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            if line.startswith("{"):
+                obj = json.loads(line)
+            else:
+                obj = json.loads(base64.urlsafe_b64decode(line + "=" * (-len(line) % 4)))
+        except ValueError as e:
+            print(f"::warning::Skipping an alert code that could not be read ({e})")
+            continue
+        sub = obj.get("s") or obj.get("subscription")
+        if not sub or "endpoint" not in sub:
+            print("::warning::Skipping an alert code with no push subscription in it")
+            continue
+        prefs = dict(DEFAULT_PREFS)
+        prefs.update(obj.get("p") or {})
+        dev_id = hashlib.sha256(sub["endpoint"].encode()).hexdigest()[:12]
+        devices.append({"id": dev_id, "sub": sub, "prefs": prefs})
+    return devices
+
+
+def decide(sightings, prefs, dev_state, now):
+    """Pick at most one notification for a device. Mutates dev_state. Returns payload or None."""
+    seen = set(dev_state.get("seen", []))
+    allowed = set(prefs.get("species") or DEFAULT_PREFS["species"])
+    near, coming = [], []
+    for s in sightings:
+        sid = s.get("entry_id") or s.get("ssemmi_id")
+        if not sid or sid in seen:
+            continue
+        try:
+            t = parse_time(s["created"])
+            lat, lon = float(s["latitude"]), float(s["longitude"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        age_min = (now - t) / 60
+        if age_min > FRESH_MIN or age_min < -30:
+            continue
+        if species_of(s.get("type")) not in allowed:
+            continue
+        s = dict(s, latitude=lat, longitude=lon)
+        a = assess(s, prefs)
+        if a["dist"] > prefs["watch_km"]:
+            continue
+        seen.add(sid)
+        item = (t, s, a, age_min)
+        if a["dist"] <= prefs["near_km"]:
+            near.append(item)
+        elif prefs.get("approaching", True) and a["approach"] and a["approach"]["cross"] <= prefs["near_km"]:
+            coming.append(item)
+
+    dev_state["seen"] = sorted(seen)[-MAX_SEEN:] if len(seen) > MAX_SEEN else sorted(seen)
+    last_near = dev_state.get("last_near", 0)
+    last_watch = dev_state.get("last_watch", 0)
+    place = prefs.get("name") or "your spot"
+
+    still = now - last_near < ENCOUNTER_GAP_MIN * 60
+    repeat = float(prefs.get("repeat_min") or 0)
+    if near and (not still or (repeat > 0 and now - last_near >= repeat * 60)):
+        t, s, a, age_min = max(near, key=lambda i: i[0])
+        what = species_label(s.get("type"))
+        title = f"{what} still near {place}" if still else f"{what} near {place} now!"
+        bits = [f"{a['dist']:.1f} km {compass_name(a['bearing'])}"]
+        if a["heading"] is not None:
+            bits.append(f"heading {compass_name(a['heading'])}")
+        bits.append(ago(age_min))
+        dev_state["last_near"] = now
+        dev_state["last_watch"] = now
+        return {
+            "title": title,
+            "body": f"{clean_note(s.get('data_source_comments'))}\n{' · '.join(bits)}",
+            "tag": "whales-near",
+            "url": f"{APP_URL}#s={s.get('entry_id', '')}",
+        }
+
+    quiet_since = max(last_near, last_watch)
+    if coming and now - quiet_since >= WATCH_REPEAT_MIN * 60:
+        t, s, a, age_min = min(coming, key=lambda i: i[2]["approach"]["eta_min"] + i[3])
+        eta = max(5, a["approach"]["eta_min"] - age_min)
+        what = species_label(s.get("type"))
+        dev_state["last_watch"] = now
+        return {
+            "title": f"{what} heading toward {place}",
+            "body": (
+                f"{clean_note(s.get('data_source_comments'))}\n"
+                f"{a['dist']:.0f} km {compass_name(a['bearing'])}, heading {compass_name(a['heading'])} · "
+                f"could pass in ~{duration(eta)} · {ago(age_min)}"
+            ),
+            "tag": "whales-coming",
+            "url": f"{APP_URL}#s={s.get('entry_id', '')}",
+        }
+    return None
+
+
+def fetch_sightings():
+    req = urllib.request.Request(API, headers={"User-Agent": "edmonds-whale-watch (github actions)"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                data = json.load(r)
+            if isinstance(data, list):
+                return data
+            raise ValueError("unexpected response shape")
+        except Exception as e:  # noqa: BLE001 - retry any network or parse failure
+            print(f"Acartia fetch failed ({e}), attempt {attempt + 1}")
+            time.sleep(5 * (attempt + 1))
+    raise SystemExit("Could not reach Acartia")
+
+
+def send(device, payload, vapid_private):
+    from pywebpush import WebPushException, webpush
+
+    try:
+        webpush(
+            subscription_info=device["sub"],
+            data=json.dumps(payload),
+            vapid_private_key=vapid_private,
+            vapid_claims={"sub": VAPID_SUB},
+            ttl=1800,
+            headers={"Urgency": "high"},
+        )
+        print(f"Sent to {device['id']}: {payload['title']}")
+        return True
+    except WebPushException as e:
+        code = getattr(e.response, "status_code", None)
+        if code in (404, 410):
+            print(f"::warning::Device {device['id']} is no longer subscribed. Re-enable alerts in the app and update ALERT_DEVICES.")
+        else:
+            print(f"::warning::Push to {device['id']} failed: {e}")
+        return False
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    state_path = sys.argv[1]
+    devices = parse_devices(os.environ.get("ALERT_DEVICES"))
+    vapid = os.environ.get("VAPID_PRIVATE", "").strip()
+    if not devices:
+        print("::notice::No devices registered yet. Add alert codes to the ALERT_DEVICES secret.")
+        return
+    if not vapid:
+        raise SystemExit("VAPID_PRIVATE secret is missing")
+
+    if os.environ.get("SEND_TEST", "").lower() == "true":
+        for d in devices:
+            send(d, {"title": "Whale alerts are working", "body": f"You'll hear from me when whales are near {d['prefs']['name']}.", "tag": "test", "url": APP_URL}, vapid)
+        return
+
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            state = json.load(f)
+    except (FileNotFoundError, ValueError):
+        state = {}
+    before = json.dumps(state, sort_keys=True)
+
+    sightings = fetch_sightings()
+    now = time.time()
+    print(f"{len(sightings)} sightings from Acartia, {len(devices)} device(s)")
+    devs = state.setdefault("devices", {})
+    for d in devices:
+        ds = devs.setdefault(d["id"], {})
+        payload = decide(sightings, d["prefs"], ds, now)
+        if payload:
+            send(d, payload, vapid)
+    # Forget devices that are no longer registered.
+    for k in list(devs):
+        if k not in {d["id"] for d in devices}:
+            del devs[k]
+
+    if json.dumps(state, sort_keys=True) != before:
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=1, sort_keys=True)
+            f.write("\n")
+        print("State updated")
+
+
+if __name__ == "__main__":
+    main()

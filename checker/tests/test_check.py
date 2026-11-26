@@ -1,0 +1,151 @@
+"""Tests for the alert checker. Run: python -m unittest discover checker/tests"""
+
+import base64
+import json
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import check  # noqa: E402
+
+HERE = os.path.dirname(__file__)
+with open(os.path.join(HERE, "sample_sightings.json"), encoding="utf-8") as f:
+    SAMPLE = json.load(f)
+
+PREFS = dict(check.DEFAULT_PREFS)
+
+
+def at(ts):
+    return check.parse_time(ts)
+
+
+def upto(ts):
+    """The sample as the API would have returned it at time ts."""
+    return [s for s in SAMPLE if s["created"] <= ts]
+
+
+def sighting(sid, created, lat, lon, note, kind="Orca"):
+    return {"entry_id": sid, "created": created, "latitude": lat, "longitude": lon, "data_source_comments": note, "type": kind}
+
+
+class Heading(unittest.TestCase):
+    def test_abbreviations(self):
+        self.assertEqual(check.heading_of("K pod SB mid channel"), 180)
+        self.assertEqual(check.heading_of("Orcas NB quickly"), 0)
+        self.assertEqual(check.heading_of("Ls SE bound past Point No Point"), 135)
+        self.assertEqual(check.heading_of("Js ESE bound here, Ks and Ls SB"), 112.5)
+
+    def test_words(self):
+        self.assertEqual(check.heading_of("J pod southbound on Skunk Bay weather cam"), 180)
+        self.assertEqual(check.heading_of("Js and Ks headed northeast"), 45)
+        self.assertEqual(check.heading_of("large group heading northeast ish"), 45)
+        self.assertEqual(check.heading_of("Orcas north bound"), 0)
+
+    def test_none(self):
+        self.assertIsNone(check.heading_of("SRKWs milling, resting"))
+        self.assertIsNone(check.heading_of("Spread along the cliffs, Js and Ks"))
+        self.assertIsNone(check.heading_of(""))
+
+    def test_first_direction_wins(self):
+        self.assertEqual(check.heading_of("leaders southbound here, trailers northbound"), 180)
+
+
+class Geometry(unittest.TestCase):
+    def test_distance(self):
+        # Kingston ferry terminal is about 7.5 km WNW of Edmonds.
+        a = check.assess({"latitude": 47.796, "longitude": -122.496, "data_source_comments": ""}, PREFS)
+        self.assertAlmostEqual(a["dist"], 8.4, delta=0.6)
+        self.assertEqual(check.compass_name(a["bearing"]), "W")
+
+    def test_approach_from_north(self):
+        # 20 km north of Edmonds, southbound: should pass right by.
+        s = {"latitude": PREFS["lat"] + 0.18, "longitude": PREFS["lon"] - 0.02, "data_source_comments": "SB"}
+        a = check.assess(s, PREFS)
+        self.assertIsNotNone(a["approach"])
+        self.assertLess(a["approach"]["cross"], 3)
+        self.assertAlmostEqual(a["approach"]["eta_min"], 20 / check.SPEED_KMH * 60, delta=15)
+
+    def test_moving_away(self):
+        s = {"latitude": PREFS["lat"] + 0.18, "longitude": PREFS["lon"], "data_source_comments": "NB"}
+        self.assertIsNone(check.assess(s, PREFS)["approach"])
+
+
+class Decide(unittest.TestCase):
+    def test_real_encounter_alerts_then_throttles(self):
+        # 2026-11-23: K pod southbound past Edmonds through the afternoon (UTC times).
+        state = {}
+        p = check.decide(upto("2026-11-23 22:58:00"), PREFS, state, at("2026-11-23 22:58:00"))
+        self.assertIsNotNone(p)
+        self.assertIn("near Edmonds now", p["title"])
+        self.assertIn("K pod SB W of Edmonds", p["body"])
+        self.assertIn("2 min ago", p["body"])
+
+        # Ten minutes later a new report arrives, but it's too soon to buzz again.
+        self.assertIsNone(check.decide(upto("2026-11-23 23:16:00"), PREFS, state, at("2026-11-23 23:16:00")))
+        # After the repeat window, a fresh report gives a "still near" update.
+        p = check.decide(upto("2026-11-23 23:45:00"), PREFS, state, at("2026-11-23 23:45:00"))
+        self.assertIsNotNone(p)
+        self.assertIn("still near", p["title"])
+
+    def test_updates_off(self):
+        prefs = dict(PREFS, repeat_min=0)
+        state = {}
+        self.assertIsNotNone(check.decide(upto("2026-11-23 22:58:00"), prefs, state, at("2026-11-23 22:58:00")))
+        self.assertIsNone(check.decide(upto("2026-11-23 23:45:00"), prefs, state, at("2026-11-23 23:45:00")))
+
+    def test_stale_reports_ignored(self):
+        state = {}
+        # A day after the last report nothing is fresh.
+        self.assertIsNone(check.decide(SAMPLE, PREFS, state, at("2026-11-27 18:00:00")))
+
+    def test_approaching(self):
+        state = {}
+        data = [sighting("a", "2026-11-20 19:20:00", 47.95, -122.42, "J pod southbound on Skunk Bay weather cam")]
+        p = check.decide(data, PREFS, state, at("2026-11-20 19:25:00"))
+        self.assertIsNotNone(p)
+        self.assertIn("heading toward Edmonds", p["title"])
+        self.assertIn("heading S", p["body"])
+
+    def test_approach_alert_off(self):
+        data = [sighting("a", "2026-11-20 19:20:00", 47.95, -122.42, "J pod southbound")]
+        prefs = dict(PREFS, approaching=False)
+        self.assertIsNone(check.decide(data, prefs, {}, at("2026-11-20 19:25:00")))
+
+    def test_species_filter(self):
+        data = [sighting("g", "2026-11-22 18:19:00", 47.81, -122.40, "Gray whale northbound", "Gray Whale")]
+        self.assertIsNone(check.decide(data, dict(PREFS, species=["orca"]), {}, at("2026-11-22 18:25:00")))
+        p = check.decide(data, PREFS, {}, at("2026-11-22 18:25:00"))
+        self.assertIn("Gray whale", p["title"])
+
+    def test_same_report_never_twice(self):
+        data = [sighting("x", "2026-11-22 18:00:00", 47.81, -122.40, "Orcas")]
+        state = {}
+        self.assertIsNotNone(check.decide(data, PREFS, state, at("2026-11-22 18:05:00")))
+        self.assertIsNone(check.decide(data, PREFS, state, at("2026-11-22 19:00:00")))
+
+    def test_far_reports_not_stored(self):
+        data = [sighting("far", "2026-11-22 18:00:00", 48.5, -123.2, "Humpback at Lime Kiln", "Humpback")]
+        state = {}
+        self.assertIsNone(check.decide(data, PREFS, state, at("2026-11-22 18:05:00")))
+        self.assertEqual(state["seen"], [])
+
+    def test_bad_rows_skipped(self):
+        data = [{"entry_id": "b", "created": "nope"}, {"created": "2026-11-22 18:00:00"}]
+        self.assertIsNone(check.decide(data, PREFS, {}, at("2026-11-22 18:05:00")))
+
+
+class Devices(unittest.TestCase):
+    def test_parse_codes(self):
+        sub = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "x", "auth": "y"}}
+        code = base64.urlsafe_b64encode(json.dumps({"s": sub, "p": {"near_km": 5}}).encode()).decode().rstrip("=")
+        raw = "# paste alert codes here, one per line\n" + code + "\n" + json.dumps({"s": sub}) + "\nnot a code\n"
+        devs = check.parse_devices(raw)
+        self.assertEqual(len(devs), 2)
+        self.assertEqual(devs[0]["prefs"]["near_km"], 5)
+        self.assertEqual(devs[0]["prefs"]["name"], "Edmonds")
+        self.assertEqual(devs[0]["id"], devs[1]["id"])
+
+
+if __name__ == "__main__":
+    unittest.main()
