@@ -43,6 +43,7 @@ jobs:
       - name: Check sightings and send alerts
         env:
           ALERT_DEVICES: ${{ secrets.ALERT_DEVICES }}
+          ALERT_VARS: ${{ toJSON(vars) }} # DEVICE_<id> records the app writes (needs the app's GitHub token)
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           SEND_TEST: ${{ inputs.test }}
         run: python checker/check.py state/state.json

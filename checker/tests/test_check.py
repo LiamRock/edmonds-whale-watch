@@ -191,6 +191,34 @@ class Hydrophones(unittest.TestCase):
 
 
 class Devices(unittest.TestCase):
+    SUB = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "x", "auth": "y"}}
+
+    def test_variables(self):
+        rec = {"s": self.SUB, "p": {"name": "Edmonds", "lat": 47.81, "lon": -122.39}}
+        raw = json.dumps({"DEVICE_ABC": json.dumps(rec), "OTHER": "x", "DEVICE_BAD": "not json"})
+        devs = check.parse_var_devices(raw)
+        self.assertEqual(len(devs), 1)
+        self.assertEqual(devs[0]["prefs"]["name"], "Edmonds")
+        self.assertFalse(devs[0]["roaming"])
+
+    def test_roaming_spot_replaces_home_until_stale(self):
+        now = 1_800_000_000
+        rec = {"s": self.SUB, "p": {"name": "Edmonds", "lat": 47.81, "lon": -122.39},
+               "roam": {"name": "Lime Kiln Point", "lat": 48.516, "lon": -123.151, "at": now - 3600}}
+        d = check.device_from(rec, now)
+        self.assertTrue(d["roaming"])
+        self.assertEqual((d["prefs"]["name"], d["prefs"]["lat"]), ("Lime Kiln Point", 48.516))
+        stale = check.device_from(rec, now + check.ROAM_TTL_H * 3600)
+        self.assertFalse(stale["roaming"])
+        self.assertEqual(stale["prefs"]["name"], "Edmonds")
+
+    def test_variable_wins_over_secret(self):
+        code = json.dumps({"s": self.SUB, "p": {"near_km": 5}})
+        var = json.dumps({"DEVICE_X": json.dumps({"s": self.SUB, "p": {"near_km": 12}})})
+        devs = check.all_devices(code, var)
+        self.assertEqual(len(devs), 1)
+        self.assertEqual(devs[0]["prefs"]["near_km"], 12)
+
     def test_parse_codes(self):
         sub = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "x", "auth": "y"}}
         code = base64.urlsafe_b64encode(json.dumps({"s": sub, "p": {"near_km": 5}}).encode()).decode().rstrip("=")

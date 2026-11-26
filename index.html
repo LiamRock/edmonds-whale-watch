@@ -119,7 +119,12 @@ p{margin:6px 0}
 .field .hint{color:var(--muted);font-size:13px}
 .inline{display:flex;align-items:center;gap:10px}
 input[type=range]{width:100%;accent-color:var(--accent)}
-select{border:1px solid var(--line);background:var(--raise);border-radius:10px;padding:9px 10px}
+select,input[type=text],input[type=password]{border:1px solid var(--line);background:var(--raise);border-radius:10px;padding:9px 10px;width:100%;min-width:0}
+.btn.sm{padding:6px 12px;font-size:13px}
+.roambar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin-top:14px;border-radius:12px;padding:10px 12px;background:var(--accent-soft);font-size:14px}
+.roambar .grow{flex:1 1 200px}
+.pickbar{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:10px 0 0;border-radius:12px;padding:10px 12px;background:var(--coming-soft);font-weight:600}
+details summary{cursor:pointer;color:var(--accent);font-weight:600;margin-top:12px}
 .checks{display:flex;flex-wrap:wrap;gap:8px}
 .checks label{display:inline-flex;align-items:center;gap:6px;background:var(--raise);border-radius:999px;padding:6px 12px;font-weight:600;font-size:14px}
 .checks input{accent-color:var(--accent);margin:0}
@@ -162,6 +167,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
 
 <main class="app">
   <section id="tab-now">
+    <div id="roambar" class="roambar" hidden></div>
     <div id="status" class="status"><div class="kicker">Checking</div><h2>Looking for whales…</h2></div>
     <div class="filters">
       <div class="seg" id="scope"><button data-v="near" class="on">Nearby</button><button data-v="all">Whole Salish Sea</button></div>
@@ -174,18 +180,42 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
     <div class="filters" style="margin-top:14px">
       <div class="seg" id="mwin"><button data-v="0.25">6 h</button><button data-v="1" class="on">24 h</button><button data-v="3">3 days</button><button data-v="7">7 days</button></div>
     </div>
+    <div id="pickbar" class="pickbar" hidden><span>Tap the map where home is</span><button class="btn sm" id="pickcancel">Cancel</button></div>
     <div id="mapwrap"><div id="map"></div></div>
     <div class="maplegend" id="legend"></div>
   </section>
 
   <section id="tab-alerts" hidden>
-    <h3>Your spot</h3>
+    <h3>Home</h3>
     <div class="card">
       <div class="field">
-        <label for="home">Watch for whales near</label>
-        <select id="home"></select>
+        <label for="homename">Name</label>
+        <input type="text" id="homename" maxlength="30" autocomplete="off">
         <span class="hint" id="homehint"></span>
+        <div class="actions" style="margin-top:4px"><button class="btn sm" id="homeloc">Use my location</button><button class="btn sm" id="homemap">Pick on map</button></div>
       </div>
+      <div class="field">
+        <div class="switch"><label for="snap">Measure from the nearest shore viewpoint</label><input type="checkbox" id="snap"></div>
+        <span class="hint">Whales are on the water, so distances count from a whale-watching viewpoint on Orca Network's map instead of from your door. "Drive to" picks from the same map.</span>
+      </div>
+      <div class="field" id="spotf">
+        <label for="spot">Watch from</label>
+        <select id="spot"></select>
+      </div>
+    </div>
+
+    <h3>Roaming</h3>
+    <div class="card">
+      <div class="field">
+        <label for="roaming">When I'm away from home</label>
+        <select id="roaming"><option value="ask">Ask me to watch where I am</option><option value="auto">Switch to where I am automatically</option><option value="off">Always watch home</option></select>
+        <span class="hint">Checked when you open the app (phones don't let web apps follow your location in the background). A roaming spot lasts 3 days after you last open the app, then alerts go back to home.</span>
+      </div>
+      <p id="roamstate" class="sub" style="margin:0"></p>
+    </div>
+
+    <h3>Alert distances</h3>
+    <div class="card">
       <div class="field">
         <label for="near">"Whales here" distance: <span id="nearv"></span></label>
         <input type="range" id="near" min="2" max="20" step="1">
@@ -227,6 +257,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
 </main>
 <div id="toast"></div>
 
+<script src="viewpoints.js"></script>
 <script>
 'use strict';
 const API = 'https://acartia.io/api/v1/sightings/current';
@@ -237,40 +268,29 @@ const REPO = 'LiamRock/edmonds-whale-watch';
 const VAPID_PUBLIC = 'BHx3SlLgEJmCauG10Cs3wn_bV1YrkrgO9eHrJ_qP91BZVBGy7MnTKjC7uxcAmRTkT26Nl6u-ieJ2pCkLb6LVhVw';
 const FRESH_MIN = 90, SPEED_KMH = 7;
 
-const PLACES = [
-  {name:'Edmonds', lat:47.8110, lon:-122.3860},
-  {name:'Richmond Beach', lat:47.7647, lon:-122.3853},
-  {name:'Mukilteo', lat:47.9487, lon:-122.3058},
-  {name:'Kingston', lat:47.7967, lon:-122.4960},
-  {name:'Golden Gardens', lat:47.6930, lon:-122.4040},
-];
-// Shore spots with a good view of the water, for "drive here".
-const VIEWPOINTS = [
-  {name:"Brackett's Landing, Edmonds", lat:47.8148, lon:-122.3866},
-  {name:'Sunset Ave overlook, Edmonds', lat:47.8196, lon:-122.3868},
-  {name:'Edmonds Fishing Pier', lat:47.8091, lon:-122.3885},
-  {name:'Marina Beach Park, Edmonds', lat:47.8032, lon:-122.3925},
-  {name:'Meadowdale Beach Park (15 min walk down)', lat:47.8573, lon:-122.3348},
-  {name:'Picnic Point Park', lat:47.8803, lon:-122.3297},
-  {name:'Mukilteo Lighthouse Park', lat:47.9487, lon:-122.3058},
-  {name:'Richmond Beach Saltwater Park', lat:47.7647, lon:-122.3853},
-  {name:'Carkeek Park', lat:47.7121, lon:-122.3769},
-  {name:'Golden Gardens Park', lat:47.6930, lon:-122.4040},
-  {name:'Kingston ferry dock', lat:47.7967, lon:-122.4960},
-  {name:'Point No Point Lighthouse', lat:47.9122, lon:-122.5266},
-];
 const SPECIES = [
   {k:'orca', label:'Orcas'}, {k:'humpback', label:'Humpbacks'}, {k:'gray', label:'Gray whales'},
   {k:'minke', label:'Minkes'}, {k:'other', label:'Other / unknown'},
 ];
-const DEFAULTS = {name:'Edmonds', lat:47.8110, lon:-122.3860, near_km:8, watch_km:30, approaching:true, hydrophones:true, repeat_min:45, species:SPECIES.map(s=>s.k)};
+const DEFAULTS = {home:{name:'Edmonds', lat:47.8110, lon:-122.3860}, snap:true, spot:'', roaming:'ask', near_km:8, watch_km:30, approaching:true, hydrophones:true, repeat_min:45, species:SPECIES.map(s=>s.k)};
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let prefs = Object.assign({}, DEFAULTS, load('ww-prefs', {}));
+const ROAM_TTL_MS = 72 * 3600e3, SNAP_KM = 15;
+let prefs = (() => {
+  const saved = load('ww-prefs', {});
+  if (saved.lat != null && !saved.home) saved.home = {name:saved.name || 'Home', lat:saved.lat, lon:saved.lon};  // older versions
+  delete saved.name; delete saved.lat; delete saved.lon;
+  return Object.assign({}, DEFAULTS, saved);
+})();
+let roam = load('ww-roam', null);  // {lat, lon, spot:{name, lat, lon}, at}
+let token = load('ww-token', '');
+let syncInfo = load('ww-sync', null);  // {at, ok, err, name, value}
+let lastPos = null, roamAsk = null, picking = false;
+let here = null;  // where distances are measured from right now: {name, lat, lon, roaming, spotName}
 let ui = Object.assign({scope:'near', win:7, mwin:1, tab:'now'}, load('ww-ui', {}));
 let data = load('ww-cache', null); // {at, rows}
 let lastFetch = 0, fetching = false;
@@ -311,7 +331,7 @@ function offsetKm(lat0, lon0, lat, lon) {
 const distKm = (a, b) => Math.hypot(...offsetKm(a.lat, a.lon, b.lat, b.lon));
 const compass = d => ['N','NE','E','SE','S','SW','W','NW'][Math.floor(((d % 360) + 360 + 22.5) / 45) % 8];
 function assess(s) {
-  const [x, y] = offsetKm(prefs.lat, prefs.lon, s.lat, s.lon);
+  const [x, y] = offsetKm(here.lat, here.lon, s.lat, s.lon);
   const out = {dist:Math.hypot(x, y), bearing:(Math.atan2(x, y) * 180 / Math.PI + 360) % 360, heading:headingOf(s.note), approach:null};
   if (out.heading != null && out.dist > 0) {
     const h = out.heading * Math.PI / 180, hx = Math.sin(h), hy = Math.cos(h);
@@ -423,8 +443,8 @@ function enriched() {
   return (data?.rows || []).filter(allowed).map(s => Object.assign({}, s, {a:assess(s)}));
 }
 const listenUrl = slug => `https://live.orcasound.net/listen/${encodeURIComponent(slug)}`;
-const feedDist = f => Math.hypot(...offsetKm(prefs.lat, prefs.lon, f.lat, f.lon));
-const feedBearing = f => { const [x, y] = offsetKm(prefs.lat, prefs.lon, f.lat, f.lon); return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360; };
+const feedDist = f => Math.hypot(...offsetKm(here.lat, here.lon, f.lat, f.lon));
+const feedBearing = f => { const [x, y] = offsetKm(here.lat, here.lon, f.lat, f.lon); return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360; };
 const hydroInRange = f => feedDist(f) <= prefs.near_km * HYDRO_RANGE;
 const hydroName = n => /hydrophone/i.test(n) ? n : n + ' hydrophone';
 const quotes = notes => notes.slice(0, 3).map(n => '\u201c' + esc(n) + '\u201d').join(' · ');
@@ -467,9 +487,8 @@ function bestViewpoint(s) {
     const h = s.a.heading * Math.PI / 180;
     target = {lat:s.lat + Math.cos(h) * ahead / 110.57, lon:s.lon + Math.sin(h) * ahead / (111.32 * Math.cos(s.lat * Math.PI / 180))};
   }
-  const home = {lat:prefs.lat, lon:prefs.lon};
-  const pool = VIEWPOINTS.filter(v => distKm(v, home) <= Math.max(prefs.near_km * 1.5, 10));
-  if (!pool.length) return {name:prefs.name, lat:prefs.lat, lon:prefs.lon};
+  const pool = VIEWPOINTS.filter(v => distKm(v, here) <= Math.max(prefs.near_km * 1.5, 10));
+  if (!pool.length) return {name:here.name, lat:here.lat, lon:here.lon};
   return pool.reduce((b, v) => distKm(v, target) < distKm(b, target) ? v : b);
 }
 const directions = v => `https://www.google.com/maps/dir/?api=1&destination=${v.lat},${v.lon}&travelmode=driving`;
@@ -481,7 +500,7 @@ function renderStatus(list) {
   const near = fresh.filter(s => s.a.dist <= prefs.near_km);
   const coming = fresh.filter(s => s.a.dist > prefs.near_km && s.a.dist <= prefs.watch_km && s.a.approach && s.a.approach.cross <= prefs.near_km)
     .sort((a, b) => (a.a.approach.eta + (now - a.t) / 6e4) - (b.a.approach.eta + (now - b.t) / 6e4));
-  const facts = s => `<div class="facts"><span><b>${km(s.a.dist)} ${compass(s.a.bearing)}</b> of ${esc(prefs.name)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} heading <b>${compass(s.a.heading)}</b></span>` : ''}<span>reported <b>${ago(s.t)}</b> (${clock(s.t)})</span></div>`;
+  const facts = s => `<div class="facts"><span><b>${km(s.a.dist)} ${compass(s.a.bearing)}</b> of ${esc(here.name)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} heading <b>${compass(s.a.heading)}</b></span>` : ''}<span>reported <b>${ago(s.t)}</b> (${clock(s.t)})</span></div>`;
   const drive = s => { const v = bestViewpoint(s); return `<a class="btn primary" href="${directions(v)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-car"/></svg>Drive to ${esc(v.name.replace(/ \(.*\)$/, ''))}</a>`; };
   const heard = hydroNow();
   const links = s => /orca network/i.test(s.src) ? `<a class="btn" href="${s.observer ? findPost(s) : ON_GROUP}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>${s.observer ? 'Find post' : 'Orca Network'}</a>` : '';
@@ -490,7 +509,7 @@ function renderStatus(list) {
   if (near.length) {
     const s = near[0];
     el.className = 'status near';
-    el.innerHTML = `<div class="kicker">Whales here now</div><h2>${esc(kindLabel(s))} near ${esc(prefs.name)}</h2>
+    el.innerHTML = `<div class="kicker">Whales here now</div><h2>${esc(kindLabel(s))} near ${esc(here.name)}</h2>
       <p class="note">${esc(s.note) || 'No details given.'}</p>${facts(s)}
       ${near.length > 1 ? `<div class="facts"><span>${near.length} reports nearby in the last ${FRESH_MIN} min</span></div>` : ''}
       <div class="actions">${drive(s)}${mapBtn(s)}${links(s)}</div>`;
@@ -500,14 +519,14 @@ function renderStatus(list) {
     el.className = 'status heard';
     el.innerHTML = `<div class="kicker">Heard underwater</div><h2>Whale calls on the ${esc(hydroName(f.name))}</h2>
       ${notes.length ? `<p class="note">${quotes(notes)}</p>` : ''}
-      <div class="facts"><span><b>${count} listener reports</b> in ${HYDRO_FRESH_MIN} min, latest <b>${ago(latest)}</b></span><span>hydrophone is <b>${km(feedDist(f))} ${compass(feedBearing(f))}</b> of ${esc(prefs.name)}</span></div>
+      <div class="facts"><span><b>${count} listener reports</b> in ${HYDRO_FRESH_MIN} min, latest <b>${ago(latest)}</b></span><span>hydrophone is <b>${km(feedDist(f))} ${compass(feedBearing(f))}</b> of ${esc(here.name)}</span></div>
       <div class="facts"><span>Calls carry several km underwater, so the whales may be close or still on their way. No one has reported seeing them yet.</span></div>
       <div class="actions"><a class="btn primary" href="${listenUrl(f.slug)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ear"/></svg>Listen live</a><a class="btn" href="${directions(v)}" target="_blank" rel="noopener"><svg class="ic"><use href="#i-car"/></svg>${esc(v.name.replace(/ \(.*\)$/, ''))}</a></div>`;
   } else if (coming.length) {
     const s = coming[0];
     const eta = Math.max(5, s.a.approach.eta - (now - s.t) / 6e4);
     el.className = 'status coming';
-    el.innerHTML = `<div class="kicker">Heading your way</div><h2>${esc(kindLabel(s))} could pass ${esc(prefs.name)} in ~${dur(eta)}</h2>
+    el.innerHTML = `<div class="kicker">Heading your way</div><h2>${esc(kindLabel(s))} could pass ${esc(here.name)} in ~${dur(eta)}</h2>
       <p class="note">${esc(s.note) || 'No details given.'}</p>${facts(s)}
       <div class="facts"><span>Rough guess at ${SPEED_KMH} km/h. Whales turn around a lot.</span></div>
       <div class="actions">${drive(s)}${mapBtn(s)}${links(s)}</div>`;
@@ -515,7 +534,7 @@ function renderStatus(list) {
     const last = list.find(s => s.a.dist <= prefs.near_km);
     const lastHeard = hydroSessions().find(h => hydroInRange(h));
     el.className = 'status';
-    el.innerHTML = `<div class="kicker">All quiet</div><h2>No whales near ${esc(prefs.name)} right now</h2>
+    el.innerHTML = `<div class="kicker">All quiet</div><h2>No whales near ${esc(here.name)} right now</h2>
       <p class="sub">${data ? (last ? `Last seen nearby ${ago(last.t)}: ${esc(kindLabel(last))}, ${/^(Today|Yesterday)$/.test(dayName(last.t)) ? dayName(last.t).toLowerCase() : 'on ' + dayName(last.t)} at ${clock(last.t)}.` : `None reported within ${prefs.near_km} km in the last week.`) : 'Waiting for the first update…'}</p>
       ${lastHeard ? `<p class="sub">Last heard on the ${esc(hydroName(lastHeard.name))} ${ago(lastHeard.t)} (${lastHeard.count} listener reports).</p>` : ''}
       ${last ? `<div class="actions">${mapBtn(last)}${links(last)}</div>` : ''}`;
@@ -540,7 +559,7 @@ function renderList(list) {
       <span class="main">
         <span class="top"><span class="kind">Calls on the ${esc(hydroName(s.name))}</span><span class="when">${clock(s.start)}${s.end - s.start > 60000 ? '–' + clock(s.end) : ''} · ${s.count} reports</span></span>
         <span class="txt" style="display:block">${s.notes.length ? quotes(s.notes) : '<span class="sub">Listeners flagged whale sounds</span>'}</span>
-        <span class="meta">${hydroInRange(s) ? '<span class="chip near">Near ' + esc(prefs.name) + '</span>' : ''}<span>${km(s.dist)} ${compass(s.bearing)}</span><a href="${listenUrl(s.slug)}" target="_blank" rel="noopener">Listen live</a><span>Orcasound</span></span>
+        <span class="meta">${hydroInRange(s) ? '<span class="chip near">Near ' + esc(here.name) + '</span>' : ''}<span>${km(s.dist)} ${compass(s.bearing)}</span><a href="${listenUrl(s.slug)}" target="_blank" rel="noopener">Listen live</a><span>Orcasound</span></span>
       </span></div>`;
       continue;
     }
@@ -550,7 +569,7 @@ function renderList(list) {
       <span class="main">
         <span class="top"><span class="kind">${esc(kindLabel(s))}</span><span class="when">${clock(s.t)}${s.count > 1 ? ' · ' + s.count + ' seen' : ''}</span></span>
         <span class="txt" style="display:block">${esc(s.note) || '<span class="sub">No details</span>'}</span>
-        <span class="meta">${isNear ? '<span class="chip near">Near ' + esc(prefs.name) + '</span>' : ''}<span>${km(s.a.dist)} ${compass(s.a.bearing)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} ${compass(s.a.heading)}-bound</span>` : ''}${sourceLinks(s)}</span>
+        <span class="meta">${isNear ? '<span class="chip near">Near ' + esc(here.name) + '</span>' : ''}<span>${km(s.a.dist)} ${compass(s.a.bearing)}</span>${s.a.heading != null ? `<span>${arrow(s.a.heading)} ${compass(s.a.heading)}-bound</span>` : ''}${sourceLinks(s)}</span>
       </span></div>`;
   }
   el.innerHTML = html + '</div>';
@@ -576,19 +595,30 @@ const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 async function renderMap(focusId) {
   try { await loadLeaflet(); } catch { $('#map').innerHTML = '<p class="empty">The map needs a connection the first time.</p>'; return; }
   if (!map) {
-    map = L.map('map', {zoomControl:true, attributionControl:true}).setView([prefs.lat, prefs.lon], 11);
+    map = L.map('map', {zoomControl:true, attributionControl:true}).setView([here.lat, here.lon], 11);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom:18,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
     layer = L.layerGroup().addTo(map);
     homeLayer = L.layerGroup().addTo(map);
+    map.on('click', e => {
+      if (!picking) return;
+      picking = false;
+      setPrefs({home:Object.assign({}, prefs.home, {lat:+e.latlng.lat.toFixed(5), lon:+e.latlng.lng.toFixed(5)}), spot:''});
+      toast('Home set'); showTab('alerts');
+    });
   }
+  $('#pickbar').hidden = !picking;
+  map.getContainer().style.cursor = picking ? 'crosshair' : '';
+  if (picking) map.setView([prefs.home.lat, prefs.home.lon], 11);
   homeLayer.clearLayers();
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  L.circle([prefs.lat, prefs.lon], {radius:prefs.near_km * 1000, color:accent, weight:1.5, fillOpacity:.06}).addTo(homeLayer);
-  if (prefs.approaching) L.circle([prefs.lat, prefs.lon], {radius:prefs.watch_km * 1000, color:accent, weight:1, dashArray:'4 6', fill:false}).addTo(homeLayer);
-  L.circleMarker([prefs.lat, prefs.lon], {radius:6, color:'#fff', weight:2, fillColor:accent, fillOpacity:1}).bindPopup(`<b>${esc(prefs.name)}</b>`).addTo(homeLayer);
+  L.circle([here.lat, here.lon], {radius:prefs.near_km * 1000, color:accent, weight:1.5, fillOpacity:.06}).addTo(homeLayer);
+  if (prefs.approaching) L.circle([here.lat, here.lon], {radius:prefs.watch_km * 1000, color:accent, weight:1, dashArray:'4 6', fill:false}).addTo(homeLayer);
+  L.circleMarker([here.lat, here.lon], {radius:6, color:'#fff', weight:2, fillColor:accent, fillOpacity:1}).bindPopup(`<b>${here.roaming ? 'Roaming: ' : ''}${esc(here.spotName || here.name)}</b><br>Distances are measured from here`).addTo(homeLayer);
+  if (!here.roaming && distKm(prefs.home, here) > 0.2) L.circleMarker([prefs.home.lat, prefs.home.lon], {radius:4, color:accent, weight:2, fillOpacity:0}).bindPopup(`<b>${esc(prefs.home.name)}</b> (home)`).addTo(homeLayer);
+  if (lastPos) L.circleMarker([lastPos.lat, lastPos.lon], {radius:5, color:'#fff', weight:2, fillColor:'#2f7fd0', fillOpacity:1}).bindPopup('You').addTo(homeLayer);
 
   layer.clearLayers();
   const since = Date.now() - ui.mwin * 864e5;
@@ -600,7 +630,7 @@ async function renderMap(focusId) {
     const age = Math.min(1, (Date.now() - s.t) / span);
     const m = L.circleMarker([s.lat, s.lon], {radius:s === list[0] ? 9 : 6, color:dark() ? '#000' : '#fff', weight:1, fillColor:css.getPropertyValue('--' + s.sp).trim(), fillOpacity:1 - age * .7}).addTo(layer);
     const v = bestViewpoint(s);
-    m.bindPopup(`<b>${esc(kindLabel(s))}</b><br>${clock(s.t)}, ${ago(s.t)}<br>${esc(s.note)}<br><span style="opacity:.7">${km(s.a.dist)} ${compass(s.a.bearing)} of ${esc(prefs.name)}${s.a.heading != null ? ', heading ' + compass(s.a.heading) : ''}</span><br><a href="${directions(v)}" target="_blank" rel="noopener">Drive to ${esc(v.name)}</a><span class="meta" style="display:flex;gap:12px;margin-top:4px">${sourceLinks(s)}</span>`);
+    m.bindPopup(`<b>${esc(kindLabel(s))}</b><br>${clock(s.t)}, ${ago(s.t)}<br>${esc(s.note)}<br><span style="opacity:.7">${km(s.a.dist)} ${compass(s.a.bearing)} of ${esc(here.name)}${s.a.heading != null ? ', heading ' + compass(s.a.heading) : ''}</span><br><a href="${directions(v)}" target="_blank" rel="noopener">Drive to ${esc(v.name)}</a><span class="meta" style="display:flex;gap:12px;margin-top:4px">${sourceLinks(s)}</span>`);
     if (s.id === focusId) focusMarker = m;
   }
   const sessions = hydroSessions();
@@ -608,7 +638,7 @@ async function renderMap(focusId) {
     const last = sessions.find(h => h.slug === f.slug);
     const icon = L.divIcon({className:'', html:'<div class="hydro-pin"><svg><use href="#i-ear"/></svg></div>', iconSize:[26, 26], iconAnchor:[13, 13]});
     const m = L.marker([f.lat, f.lon], {icon}).addTo(layer)
-      .bindPopup(`<b>${esc(hydroName(f.name))}</b><br>${last ? `Whale calls ${ago(last.t)} (${last.count} reports)` + (last.notes.length ? '<br>' + quotes(last.notes) : '') : 'No confirmed calls lately'}<br><span style="opacity:.7">${km(feedDist(f))} ${compass(feedBearing(f))} of ${esc(prefs.name)}</span><br><a href="${listenUrl(f.slug)}" target="_blank" rel="noopener">Listen live</a>`);
+      .bindPopup(`<b>${esc(hydroName(f.name))}</b><br>${last ? `Whale calls ${ago(last.t)} (${last.count} reports)` + (last.notes.length ? '<br>' + quotes(last.notes) : '') : 'No confirmed calls lately'}<br><span style="opacity:.7">${km(feedDist(f))} ${compass(feedBearing(f))} of ${esc(here.name)}</span><br><a href="${listenUrl(f.slug)}" target="_blank" rel="noopener">Listen live</a>`);
     if (focusId === 'h:' + f.slug) focusMarker = m;
   }
   setTimeout(() => {
@@ -619,19 +649,44 @@ async function renderMap(focusId) {
 }
 
 /* ---------- alerts tab ---------- */
-const serverPrefs = () => ({name:prefs.name, lat:+prefs.lat.toFixed(4), lon:+prefs.lon.toFixed(4), near_km:prefs.near_km, watch_km:prefs.watch_km, approaching:prefs.approaching, hydrophones:prefs.hydrophones, repeat_min:prefs.repeat_min, species:prefs.species});
+const shortName = n => n.replace(/\s*\([^)]*\)\s*$/, '');
+function nearestViewpoints(p, n, maxKm) {
+  return VIEWPOINTS.map(v => ({v, d:distKm(v, p)})).filter(x => x.d <= maxKm).sort((a, b) => a.d - b.d).slice(0, n);
+}
+// The shore viewpoint to measure from for a place: the chosen one, else the nearest within SNAP_KM, else none.
+function snapSpot(p, choice) {
+  if (!prefs.snap) return null;
+  if (choice) { const v = VIEWPOINTS.find(v => v.name === choice); if (v) return v; }
+  const n = nearestViewpoints(p, 1, SNAP_KM)[0];
+  return n ? n.v : null;
+}
+const homeWatch = () => snapSpot(prefs.home, prefs.spot) || prefs.home;
+const roamActive = () => !!roam && prefs.roaming !== 'off' && Date.now() - roam.at <= ROAM_TTL_MS;
+function updateHere() {
+  if (roamActive()) here = {name:shortName(roam.spot.name), lat:roam.spot.lat, lon:roam.spot.lon, roaming:true, spotName:roam.spot.name};
+  else { const s = snapSpot(prefs.home, prefs.spot); here = {name:prefs.home.name || 'Home', lat:(s || prefs.home).lat, lon:(s || prefs.home).lon, roaming:false, spotName:s ? s.name : null}; }
+}
+updateHere();
+const roamRecord = () => roamActive() ? {name:shortName(roam.spot.name), lat:+roam.spot.lat.toFixed(4), lon:+roam.spot.lon.toFixed(4), at:Math.floor(roam.at / 1000)} : null;
+const serverPrefs = () => ({name:prefs.home.name || 'Home', lat:+homeWatch().lat.toFixed(4), lon:+homeWatch().lon.toFixed(4), near_km:prefs.near_km, watch_km:prefs.watch_km, approaching:prefs.approaching, hydrophones:prefs.hydrophones, repeat_min:prefs.repeat_min, species:prefs.species});
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 function renderSettings() {
-  const sel = $('#home');
-  const custom = !PLACES.some(p => p.name === prefs.name);
-  sel.innerHTML = PLACES.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('') +
-    (custom ? `<option value="__here">${esc(prefs.name)}</option>` : '') + '<option value="__locate">Use my current location…</option>';
-  sel.value = custom ? '__here' : prefs.name;
-  $('#homehint').textContent = `${prefs.lat.toFixed(4)}, ${prefs.lon.toFixed(4)}`;
+  if (document.activeElement !== $('#homename')) $('#homename').value = prefs.home.name;
+  $('#homehint').textContent = `${prefs.home.lat.toFixed(4)}, ${prefs.home.lon.toFixed(4)}`;
+  $('#snap').checked = prefs.snap; $('#spotf').hidden = !prefs.snap;
+  const near = nearestViewpoints(prefs.home, 10, 40);
+  const auto = snapSpot(prefs.home, '');
+  $('#spot').innerHTML = `<option value="">Nearest: ${auto ? esc(auto.name) + ' · ' + km(distKm(auto, prefs.home)) : 'none within ' + SNAP_KM + ' km, using home itself'}</option>` +
+    near.map(x => `<option value="${esc(x.v.name)}">${esc(x.v.name)} · ${km(x.d)}</option>`).join('');
+  $('#spot').value = near.some(x => x.v.name === prefs.spot) ? prefs.spot : '';
+  $('#roaming').value = prefs.roaming;
+  $('#roamstate').innerHTML = roamActive()
+    ? `Roaming now: watching near <b>${esc(roam.spot.name)}</b> (until ${new Date(roam.at + ROAM_TTL_MS).toLocaleDateString([], {weekday:'short', month:'short', day:'numeric'})} unless you open the app again). <button class="btn sm" data-roam="home">Back to ${esc(prefs.home.name)}</button>`
+    : prefs.roaming === 'off' ? '' : 'Not roaming: watching home.';
   $('#near').value = prefs.near_km; $('#nearv').textContent = prefs.near_km + ' km';
   $('#watch').value = prefs.watch_km; $('#watchv').textContent = prefs.watch_km + ' km';
   $('#hydro').checked = prefs.hydrophones;
@@ -640,7 +695,112 @@ function renderSettings() {
   $('#species').innerHTML = SPECIES.map(s => `<label><input type="checkbox" value="${s.k}" ${prefs.species.includes(s.k) ? 'checked' : ''}><span class="dot" style="background:${spColor(s.k)};margin:0;width:10px;height:10px"></span>${s.label}</label>`).join('');
   renderPush();
 }
-function setPrefs(p) { prefs = Object.assign(prefs, p); save('ww-prefs', prefs); render(); renderSettings(); }
+function setPrefs(p) { prefs = Object.assign(prefs, p); save('ww-prefs', prefs); render(); if (ui.tab === 'alerts') renderSettings(); queueSync(); }
+
+/* ---------- roaming ---------- */
+async function geoState() { try { return (await navigator.permissions.query({name:'geolocation'})).state; } catch { return 'unknown'; } }
+function getPos() {
+  return new Promise((ok, fail) => navigator.geolocation.getCurrentPosition(
+    p => ok({lat:p.coords.latitude, lon:p.coords.longitude}), fail, {enableHighAccuracy:false, timeout:15000, maximumAge:300000}));
+}
+const awayKm = () => Math.max(prefs.near_km, 10);
+// Called on open, when the app comes back to the front, and every 5 minutes while it's open.
+// Only asks for location permission when mayPrompt (the user tapped something).
+async function checkRoaming(mayPrompt) {
+  if (!('geolocation' in navigator) || (prefs.roaming === 'off' && !mayPrompt)) { renderRoamBar(); return; }
+  if (!mayPrompt) {
+    const st = await geoState();
+    if (st !== 'granted') { roamAsk = st === 'denied' ? null : {needPermission:true}; renderRoamBar(); return; }
+  }
+  let pos;
+  try { pos = await getPos(); } catch { if (mayPrompt) toast('Couldn’t get your location'); roamAsk = null; renderRoamBar(); return; }
+  lastPos = pos;
+  if (distKm(pos, prefs.home) <= awayKm()) {
+    roamAsk = null;
+    localStorage.removeItem('ww-roam-no');
+    if (roam) { roam = null; save('ww-roam', null); toast('Back home: watching ' + prefs.home.name); queueSync(); }
+    render(); return;
+  }
+  const spot = snapSpot(pos, '') || {name:'Where you are', lat:+pos.lat.toFixed(4), lon:+pos.lon.toFixed(4)};
+  if (roamActive() && distKm(roam.spot, spot) < 3) {
+    if (Date.now() - roam.at > 3600e3) { roam.at = Date.now(); save('ww-roam', roam); queueSync(); }  // keep it from expiring
+    roamAsk = null; render(); return;
+  }
+  if (prefs.roaming === 'auto') { startRoam(pos, spot); return; }
+  const no = load('ww-roam-no', null);
+  roamAsk = no && distKm(no, pos) < 10 && Date.now() - no.at < 12 * 3600e3 ? null : {pos, spot, dist:distKm(pos, prefs.home)};
+  render();
+}
+function startRoam(pos, spot) {
+  roam = {lat:pos.lat, lon:pos.lon, spot, at:Date.now()};
+  save('ww-roam', roam); roamAsk = null; localStorage.removeItem('ww-roam-no');
+  toast('Watching near ' + shortName(spot.name)); queueSync(); render();
+  if (ui.tab === 'alerts') renderSettings();
+}
+function stopRoam() {
+  roam = null; save('ww-roam', null); roamAsk = null;
+  if (lastPos) save('ww-roam-no', {lat:lastPos.lat, lon:lastPos.lon, at:Date.now()});
+  queueSync(); render();
+  if (ui.tab === 'alerts') renderSettings();
+}
+function renderRoamBar() {
+  const el = $('#roambar');
+  let html = '';
+  if (roamAsk && roamAsk.needPermission && prefs.roaming !== 'off' && !load('ww-geo-no', false)) {
+    html = `<span class="grow">Allow location so the app can offer to watch for whales wherever you are.</span><button class="btn sm primary" data-roam="allow">Allow</button><button class="btn sm" data-roam="nogeo">Not now</button>`;
+  } else if (roamAsk && roamAsk.spot) {
+    html = `<span class="grow">You're ${km(roamAsk.dist)} from ${esc(prefs.home.name)}. Watch for whales near <b>${esc(shortName(roamAsk.spot.name))}</b> instead?</span><button class="btn sm primary" data-roam="switch">Watch here</button><button class="btn sm" data-roam="stay">Not now</button>`;
+  } else if (roamActive()) {
+    html = `<span class="grow">Roaming: watching near <b>${esc(here.name)}</b>${lastPos ? ` (${km(distKm(lastPos, roam.spot))} from you)` : ''}.</span><button class="btn sm" data-roam="home">Back to ${esc(prefs.home.name)}</button>`;
+  }
+  el.innerHTML = html; el.hidden = !html;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-roam]'); if (!b) return;
+  const act = b.dataset.roam;
+  if (act === 'allow') checkRoaming(true);
+  else if (act === 'nogeo') { save('ww-geo-no', true); roamAsk = null; renderRoamBar(); }
+  else if (act === 'switch' && roamAsk && roamAsk.spot) startRoam(roamAsk.pos, roamAsk.spot);
+  else if (act === 'stay' || act === 'home') stopRoam();
+});
+
+/* ---------- GitHub sync: the app keeps its alert record in a private repo variable ---------- */
+let syncTimer = null;
+function queueSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncDevice(false), 1500); }
+async function currentSub() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 4000))]);
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+// Same id as the checker: first 12 hex digits of sha256(endpoint).
+async function deviceVar(sub) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint));
+  return 'DEVICE_' + [...new Uint8Array(h)].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+const gh = (method, path, body) => fetch(`https://api.github.com/repos/${REPO}${path}`, {
+  method, cache:'no-store', body:body ? JSON.stringify(body) : undefined,
+  headers:Object.assign({Authorization:'Bearer ' + token, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28'}, body ? {'Content-Type':'application/json'} : {}),
+});
+const ghError = r => r.status === 401 ? 'GitHub rejected the token. It may have expired: make a new one.'
+  : r.status === 403 || r.status === 404 ? 'The token can’t edit this repo’s variables. Check it has the Variables: Read and write permission for edmonds-whale-watch.'
+  : 'GitHub said ' + r.status + '.';
+async function syncDevice(force) {
+  if (!token) return;
+  const sub = await currentSub(); if (!sub) return;
+  const name = await deviceVar(sub);
+  const value = JSON.stringify({s:sub.toJSON(), p:serverPrefs(), roam:roamRecord()});
+  if (!force && syncInfo && syncInfo.ok && syncInfo.value === value && syncInfo.name === name) return;
+  try {
+    let r = await gh('PATCH', `/actions/variables/${name}`, {name, value});
+    if (r.status === 404) r = await gh('POST', '/actions/variables', {name, value});
+    if (!r.ok) throw new Error(ghError(r));
+    syncInfo = {at:Date.now(), ok:true, name, value};
+  } catch (e) {
+    syncInfo = {at:Date.now(), ok:false, name, err:e.message || 'Couldn’t reach GitHub.'};
+  }
+  save('ww-sync', syncInfo);
+  if (ui.tab === 'alerts') renderPush();
+}
 
 async function renderPush() {
   const el = $('#push');
@@ -659,30 +819,58 @@ async function renderPush() {
   const sub = await reg.pushManager.getSubscription();
   if (perm === 'denied') { el.innerHTML = '<p class="bad">Notifications are blocked for this app.</p><p class="sub">Turn them back on in your phone’s settings for this site or app, then reopen it.</p>'; return; }
   if (!sub) {
-    el.innerHTML = `<p>Get a notification when whales are near ${esc(prefs.name)}, even when the app is closed.</p>
+    el.innerHTML = `<p>Get a notification when whales are near ${esc(here.name)}, even when the app is closed.</p>
       <div class="actions"><button class="btn primary" id="enable"><svg class="ic"><use href="#i-bell"/></svg>Turn on alerts</button></div>`;
     $('#enable').onclick = enablePush;
     return;
   }
   const current = makeCode(sub);
   const changed = !!code && current !== code;
-  el.innerHTML = `<p class="ok">Notifications are allowed on this phone.</p>
-    ${changed ? '<div class="banner warn">You changed your alert settings. Copy the new code below and replace the old one in GitHub so the checker uses them.</div>' : ''}
-    <p><b>Your alert code</b>. The checker needs it to reach this phone:</p>
-    <div class="code" id="code">${esc(current)}</div>
-    <div class="actions"><button class="btn primary" id="copy">Copy code</button><a class="btn" href="${secretUrl}" target="_blank" rel="noopener">Open GitHub secret</a></div>
-    <ol class="steps sub">
-      <li>Copy the code.</li>
-      <li>Open the <b>ALERT_DEVICES</b> secret on GitHub and paste it as its own line (one line per phone), replacing this phone's old code if there is one.</li>
-      <li>Save. Alerts start with the next check.</li>
-    </ol>
+  const tokenUrl = 'https://github.com/settings/personal-access-tokens/new';
+  let sync;
+  if (token) {
+    sync = syncInfo && syncInfo.ok
+      ? `<p class="ok">Connected to GitHub. Synced ${ago(syncInfo.at)}.</p><p class="sub">Your home, roaming spot and alert settings reach the checker automatically.</p>`
+      : syncInfo && syncInfo.err ? `<div class="banner warn">${esc(syncInfo.err)}</div>` : '<p class="sub">Connecting to GitHub…</p>';
+    sync += `<div class="actions"><button class="btn sm" id="syncnow">Sync now</button><button class="btn sm" id="forget">Disconnect GitHub</button></div>`;
+  } else {
+    sync = `<p><b>Connect GitHub (one-time)</b> so your settings and roaming spot reach the alert checker automatically.</p>
+      <ol class="steps sub">
+        <li>Open <a href="${tokenUrl}" target="_blank" rel="noopener">GitHub → New fine-grained token</a>. Name it “Whale Watch phone” and pick the longest expiry.</li>
+        <li>Under <b>Repository access</b> choose <b>Only select repositories</b> → <b>edmonds-whale-watch</b>.</li>
+        <li>Under <b>Permissions → Repository permissions</b>, set <b>Variables</b> to <b>Read and write</b>. Nothing else.</li>
+        <li>Generate the token, copy it, and paste it here.</li>
+      </ol>
+      <div class="inline"><input type="password" id="tok" placeholder="github_pat_…" autocomplete="off"><button class="btn primary" id="savetok">Connect</button></div>
+      <p class="sub">The token stays on this phone and can only edit this repo's variables. Your location is saved as a private variable, which isn't visible on the public repo.</p>
+      <details><summary>Or copy an alert code by hand (no roaming)</summary>
+        ${changed ? '<div class="banner warn">You changed your alert settings. Copy the new code and replace the old line in GitHub.</div>' : ''}
+        <div class="code" id="code">${esc(current)}</div>
+        <div class="actions"><button class="btn sm" id="copy">Copy code</button><a class="btn sm" href="${secretUrl}" target="_blank" rel="noopener">Open GitHub secret</a></div>
+        <p class="sub">Paste it into the <b>ALERT_DEVICES</b> secret as its own line, one line per phone.</p>
+      </details>`;
+  }
+  el.innerHTML = `<p class="ok">Notifications are on for this phone.</p>${sync}
     <div class="actions"><button class="btn" id="test">Test notification on this phone</button><button class="btn" id="off">Turn off</button></div>`;
-  $('#copy').onclick = async () => {
+  if ($('#copy')) $('#copy').onclick = async () => {
     try { await navigator.clipboard.writeText(current); } catch { const r = document.createRange(); r.selectNodeContents($('#code')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
     save('ww-code', current); toast('Copied'); renderPush();
   };
-  $('#test').onclick = () => reg.showNotification('Orcas near ' + prefs.name + ' now!', {body:'This is what an alert looks like.\n3.2 km W · heading S · 4 min ago', icon:'icon-192.png', badge:'badge-72.png', tag:'test'});
-  $('#off').onclick = async () => { await sub.unsubscribe(); localStorage.removeItem('ww-code'); toast('Alerts off on this phone'); renderPush(); };
+  if ($('#savetok')) $('#savetok').onclick = async () => {
+    const t = $('#tok').value.trim();
+    if (!t) { toast('Paste the token first'); return; }
+    const prev = token; token = t;
+    const r = await gh('GET', '/actions/variables?per_page=1').catch(() => null);
+    if (!r || !r.ok) { token = prev; toast(r ? ghError(r) : 'Couldn’t reach GitHub'); return; }
+    save('ww-token', token); toast('Connected'); await syncDevice(true); renderPush();
+  };
+  if ($('#syncnow')) $('#syncnow').onclick = () => syncDevice(true);
+  if ($('#forget')) $('#forget').onclick = () => { token = ''; localStorage.removeItem('ww-token'); localStorage.removeItem('ww-sync'); syncInfo = null; renderPush(); };
+  $('#test').onclick = () => reg.showNotification('Orcas near ' + here.name + ' now!', {body:'This is what an alert looks like.\n3.2 km W · heading S · 4 min ago', icon:'icon-192.png', badge:'badge-72.png', tag:'test'});
+  $('#off').onclick = async () => {
+    if (token) { const name = await deviceVar(sub); await gh('DELETE', `/actions/variables/${name}`).catch(() => {}); localStorage.removeItem('ww-sync'); syncInfo = null; }
+    await sub.unsubscribe(); localStorage.removeItem('ww-code'); toast('Alerts off on this phone'); renderPush();
+  };
 }
 function makeCode(sub) {
   return b64url(new TextEncoder().encode(JSON.stringify({s:sub.toJSON(), p:serverPrefs()})));
@@ -695,6 +883,7 @@ async function enablePush() {
     let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:fromB64url(VAPID_PUBLIC)});
     localStorage.removeItem('ww-code'); // nothing copied for this subscription yet
+    await syncDevice(true);
     renderPush();
   } catch (e) { toast('Couldn’t turn on alerts: ' + e.message); }
 }
@@ -713,11 +902,13 @@ async function renderHealth() {
 
 /* ---------- shell ---------- */
 function render() {
+  updateHere();
+  renderRoamBar();
   const list = enriched();
   renderStatus(list);
   renderList(list);
   if (ui.tab === 'map' && map) renderMap();
-  $('#hsub').textContent = data ? `${prefs.name} · updated ${ago(data.at)}${Date.now() - data.at > 10 * 60000 ? ' (offline?)' : ''}` : 'Loading sightings…';
+  $('#hsub').textContent = data ? `${here.roaming ? 'Roaming · ' : ''}${here.name} · updated ${ago(data.at)}${Date.now() - data.at > 10 * 60000 ? ' (offline?)' : ''}` : 'Loading sightings…';
 }
 function showTab(tab, focusId) {
   ui.tab = tab; save('ww-ui', ui);
@@ -748,16 +939,20 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.row')) { e.preventDefault(); e.target.click(); } });
 seg('#scope', 'scope'); seg('#win', 'win', true); seg('#mwin', 'mwin', true);
 
-$('#home').onchange = e => {
-  const v = e.target.value;
-  if (v === '__locate') {
-    navigator.geolocation.getCurrentPosition(
-      p => setPrefs({name:'My spot', lat:p.coords.latitude, lon:p.coords.longitude}),
-      () => { toast('Couldn’t get your location'); renderSettings(); }, {enableHighAccuracy:true, timeout:15000});
-    return;
-  }
-  const p = PLACES.find(x => x.name === v); if (p) setPrefs({name:p.name, lat:p.lat, lon:p.lon});
+$('#homename').onchange = e => setPrefs({home:Object.assign({}, prefs.home, {name:e.target.value.trim() || 'Home'})});
+$('#homeloc').onclick = async () => {
+  try {
+    const pos = await getPos();
+    lastPos = pos; roam = null; save('ww-roam', null);
+    setPrefs({home:Object.assign({}, prefs.home, {lat:+pos.lat.toFixed(5), lon:+pos.lon.toFixed(5)}), spot:''});
+    toast('Home set to where you are');
+  } catch { toast('Couldn’t get your location'); }
 };
+$('#homemap').onclick = () => { picking = true; showTab('map'); };
+$('#pickcancel').onclick = () => { picking = false; showTab('alerts'); };
+$('#snap').onchange = e => setPrefs({snap:e.target.checked});
+$('#spot').onchange = e => setPrefs({spot:e.target.value});
+$('#roaming').onchange = e => { setPrefs({roaming:e.target.value}); if (e.target.value !== 'off') checkRoaming(true); };
 $('#near').oninput = e => { $('#nearv').textContent = e.target.value + ' km'; };
 $('#near').onchange = e => setPrefs({near_km:+e.target.value, watch_km:Math.max(prefs.watch_km, +e.target.value + 5)});
 $('#watch').oninput = e => { $('#watchv').textContent = e.target.value + ' km'; };
@@ -771,7 +966,8 @@ $('#species').onchange = () => {
   setPrefs({species:on});
 };
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastFetch > 60000) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (Date.now() - lastFetch > 60000) refresh(); checkRoaming(false); syncDevice(false); } });
+setInterval(() => { if (!document.hidden) checkRoaming(false); }, 300000);
 setInterval(() => { if (!document.hidden) refresh(); }, 120000);
 setInterval(() => { if (!document.hidden) render(); }, 30000);
 
@@ -784,6 +980,8 @@ if (hash) history.replaceState(null, '', location.pathname);
 render();
 showTab(focus ? 'map' : hash.startsWith('#h=') ? 'now' : ui.tab, focus ? decodeURIComponent(focus) : undefined);
 refresh().then(() => { if (focus && ui.tab === 'map') renderMap(decodeURIComponent(focus)); });
+checkRoaming(false);
+syncDevice(false);
 </script>
 </body>
 </html>

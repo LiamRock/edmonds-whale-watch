@@ -14,12 +14,32 @@ heading toward Edmonds, or when listeners hear whale calls on the Sunset Bay hyd
 
 ## Turn on alerts
 
-1. In the app, open **Alerts**, pick your spot and distances, and tap **Turn on alerts**.
-2. Tap **Copy code**, then **Open GitHub secret**. Paste the code into the `ALERT_DEVICES`
-   secret on its own line (one line per phone; lines starting with `#` are ignored) and save.
+1. In the app, open **Alerts**, set your home and distances, and tap **Turn on alerts**.
+2. **Connect GitHub (recommended, one-time):** create a
+   [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only
+   this repository and only the **Variables: Read and write** permission, then paste it into the app.
+   The app then keeps its alert record (push subscription, settings, home and roaming spot) in a
+   private repository variable `DEVICE_<id>`, and updates it whenever something changes.
+   *Without a token:* tap **Or copy an alert code by hand**, and paste the code into the `ALERT_DEVICES`
+   secret as its own line. That code doesn't roam, and you have to copy it again after changing settings.
 3. To check it works: **Actions → Check for whales → Run workflow**, tick *Send a test notification*.
 
-If you change your alert settings later, the app shows a new code. Replace the old line in the secret with it.
+## Home and roaming
+
+- **Home:** set it with **Use my location** or **Pick on map**, and give it a name.
+- **Measure from the shore:** distances are measured from the nearest viewpoint on
+  [Orca Network's map of shore viewpoints](https://www.google.com/maps/d/viewer?mid=1xIsepZY5h_8oA2nd6IwJN-Y7lhk)
+  (within 15 km), or one you pick, since the whales are on the water and not at your door.
+  The same 224 viewpoints are used for "Drive to". Regenerate them with `python tools/fetch_viewpoints.py`.
+- **Roaming** (*Ask* / *Automatic* / *Off*): when the app is open and you're more than
+  max(8 km, "whales here" distance) from home, it offers to watch from the viewpoint nearest to you, or
+  switches automatically. Coming back home switches it back.
+  - **Only while the app is open:** phones don't let web apps track location in the background, so the
+    check runs when you open the app and every 5 minutes while it's open.
+  - **Expiry:** a roaming spot lasts 3 days after you last open the app, then alerts fall back to home.
+  - **Alerts follow you** only with the GitHub token connected.
+  - **"Nearest" is straight-line,** so it can pick a viewpoint on the wrong side of an island. Tap
+    **Back to home** if it picks a bad one.
 
 ## How it works
 
@@ -58,7 +78,11 @@ Orcasound API ───┤
 | Secret | What |
 | --- | --- |
 | `VAPID_PRIVATE` | Private half of the Web Push key. The public half is `VAPID_PUBLIC` in `index.html`. |
-| `ALERT_DEVICES` | Alert codes from the app, one per line. |
+| `ALERT_DEVICES` | Alert codes copied by hand from the app, one per line (the no-token option). |
+
+Repository **variables** named `DEVICE_<id>` hold the records the app writes itself. They are JSON like
+`{"s": <push subscription>, "p": <settings incl. home spot>, "roam": {"name", "lat", "lon", "at"} | null}`.
+Variables aren't visible to the public even on a public repo. Delete one to forget a phone.
 
 To make a new key pair, generate a P-256 key, put the base64url raw private key in `VAPID_PRIVATE`
 and the base64url uncompressed public key in `index.html`. Every phone then has to turn alerts on again.

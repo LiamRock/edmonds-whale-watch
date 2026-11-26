@@ -8,6 +8,7 @@ toward it, or heard on a nearby hydrophone) and sends a Web Push notification.
 
 Environment:
   ALERT_DEVICES   one alert code per line (copied from the app's Alerts tab)
+  ALERT_VARS      JSON of all repository variables; DEVICE_<id> ones are records the app keeps up to date
   VAPID_PRIVATE   VAPID private key (base64url, raw 32 bytes)
   SEND_TEST       "true" to send a test notification to every device and stop
 
@@ -54,6 +55,7 @@ HYDRO_MIN_REPORTS = 2  # one listener report alone is often a seal, a boat or a 
 HYDRO_REPEAT_MIN = 60
 HYDRO_RANGE = 1.5  # hydrophones within this many times near_km count (Sunset Bay is 7 km from Edmonds)
 NEAR_QUIET_MIN = 45  # no hydrophone alert this soon after a "whales near" alert
+ROAM_TTL_H = 72  # a roaming spot not refreshed by the app for this long falls back to home
 SPEED_KMH = 7.0  # rough whale travel speed, for the arrival estimate
 MAX_SEEN = 3000
 
@@ -163,7 +165,32 @@ def duration(minutes):
     return f"{minutes // 60}h {minutes % 60:02d}m" if minutes % 60 else f"{minutes // 60}h"
 
 
-def parse_devices(raw):
+def device_from(obj, now=None):
+    """A device from an alert record {s: subscription, p: prefs, roam: {lat, lon, name, at}}, or None.
+
+    A roaming spot fresher than ROAM_TTL_H replaces the home spot in the returned prefs.
+    """
+    sub = obj.get("s") or obj.get("subscription")
+    if not isinstance(sub, dict) or "endpoint" not in sub:
+        return None
+    prefs = dict(DEFAULT_PREFS)
+    prefs.update(obj.get("p") or {})
+    roam = obj.get("roam")
+    now = time.time() if now is None else now
+    roaming = False
+    if isinstance(roam, dict) and {"lat", "lon", "at"} <= roam.keys():
+        try:
+            if 0 <= now - float(roam["at"]) <= ROAM_TTL_H * 3600:
+                prefs.update(lat=float(roam["lat"]), lon=float(roam["lon"]), name=roam.get("name") or "your spot")
+                roaming = True
+        except (TypeError, ValueError):
+            pass
+    dev_id = hashlib.sha256(sub["endpoint"].encode()).hexdigest()[:12]
+    return {"id": dev_id, "sub": sub, "prefs": prefs, "roaming": roaming}
+
+
+def parse_devices(raw, now=None):
+    """Alert codes from the ALERT_DEVICES secret, one per line."""
     devices = []
     for line in (raw or "").splitlines():
         line = line.strip()
@@ -177,15 +204,39 @@ def parse_devices(raw):
         except ValueError as e:
             print(f"::warning::Skipping an alert code that could not be read ({e})")
             continue
-        sub = obj.get("s") or obj.get("subscription")
-        if not sub or "endpoint" not in sub:
+        dev = device_from(obj, now)
+        if dev:
+            devices.append(dev)
+        else:
             print("::warning::Skipping an alert code with no push subscription in it")
-            continue
-        prefs = dict(DEFAULT_PREFS)
-        prefs.update(obj.get("p") or {})
-        dev_id = hashlib.sha256(sub["endpoint"].encode()).hexdigest()[:12]
-        devices.append({"id": dev_id, "sub": sub, "prefs": prefs})
     return devices
+
+
+def parse_var_devices(raw_vars, now=None):
+    """Devices the app registered itself as DEVICE_<id> repository variables (JSON of all variables)."""
+    try:
+        all_vars = json.loads(raw_vars or "{}") or {}
+    except ValueError:
+        return []
+    devices = []
+    for name, value in sorted(all_vars.items()):
+        if not name.upper().startswith("DEVICE_"):
+            continue
+        try:
+            dev = device_from(json.loads(value), now)
+        except (TypeError, ValueError, AttributeError) as e:
+            print(f"::warning::Skipping variable {name} ({e})")
+            continue
+        if dev:
+            devices.append(dev)
+    return devices
+
+
+def all_devices(secret_raw, vars_raw, now=None):
+    """Devices from both places. A phone registered in both is taken from its variable, which is kept current."""
+    by_id = {d["id"]: d for d in parse_devices(secret_raw, now)}
+    by_id.update({d["id"]: d for d in parse_var_devices(vars_raw, now)})
+    return list(by_id.values())
 
 
 def hydrophone_events(detections, prefs, now):
@@ -404,10 +455,10 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
     state_path = sys.argv[1]
-    devices = parse_devices(os.environ.get("ALERT_DEVICES"))
+    devices = all_devices(os.environ.get("ALERT_DEVICES"), os.environ.get("ALERT_VARS"))
     vapid = os.environ.get("VAPID_PRIVATE", "").strip()
     if not devices:
-        print("::notice::No devices registered yet. Add alert codes to the ALERT_DEVICES secret.")
+        print("::notice::No devices registered yet. Turn on alerts in the app.")
         return
     if not vapid:
         raise SystemExit("VAPID_PRIVATE secret is missing")
@@ -428,6 +479,8 @@ def main():
     detections = fetch_detections()
     now = time.time()
     print(f"{len(sightings)} sightings from Acartia, {len(detections)} hydrophone detections, {len(devices)} device(s)")
+    for d in devices:
+        print(f"  {d['id']}: watching {d['prefs']['name']}" + (" (roaming)" if d["roaming"] else ""))
     devs = state.setdefault("devices", {})
     for d in devices:
         ds = devs.setdefault(d["id"], {})
