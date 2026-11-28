@@ -484,9 +484,13 @@ def main():
     devs = state.setdefault("devices", {})
     for d in devices:
         ds = devs.setdefault(d["id"], {})
+        saved = json.loads(json.dumps(ds))
         payload = decide(sightings, d["prefs"], ds, now, detections)
-        if payload:
-            send(d, payload, vapid)
+        if payload and not send(d, payload, vapid):
+            # Push failed (e.g. the phone's subscription expired): don't mark these reports as
+            # alerted, so the next run tries again once the phone is re-subscribed.
+            ds.clear()
+            ds.update(saved)
     # Forget devices that are no longer registered.
     for k in list(devs):
         if k not in {d["id"] for d in devices}:
