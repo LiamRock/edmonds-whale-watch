@@ -1,7 +1,9 @@
 {
  "devices": {
   "012de460a8ce": {
-   "seen": []
+   "seen": [
+    "b843d8c9-ade7-474d-854a-364bf6a722e7"
+   ]
   },
   "198e8ba6586e": {
    "seen": [
@@ -13,6 +15,7 @@
     "923b7edd-d74c-4f3c-8647-9c30db1c5152",
     "92660106-e653-4d16-a9a1-71706754be4a",
     "ab167d0c-1fa9-4284-926b-1ce5fdd5cb48",
+    "b843d8c9-ade7-474d-854a-364bf6a722e7",
     "cdcf39d3-bba5-4214-baab-85db4af47a39",
     "f2ef3bd8-bbda-435e-a765-558cc5318176",
     "f3ef587a-20df-4d65-afff-86a3a9405286"
@@ -28,6 +31,7 @@
     "923b7edd-d74c-4f3c-8647-9c30db1c5152",
     "92660106-e653-4d16-a9a1-71706754be4a",
     "ab167d0c-1fa9-4284-926b-1ce5fdd5cb48",
+    "b843d8c9-ade7-474d-854a-364bf6a722e7",
     "cdcf39d3-bba5-4214-baab-85db4af47a39",
     "f2ef3bd8-bbda-435e-a765-558cc5318176",
     "f3ef587a-20df-4d65-afff-86a3a9405286"
