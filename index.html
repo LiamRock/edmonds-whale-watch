@@ -123,6 +123,7 @@ select,input[type=text],input[type=password]{border:1px solid var(--line);backgr
 .btn.sm{padding:6px 12px;font-size:13px}
 .roambar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin-top:14px;border-radius:12px;padding:10px 12px;background:var(--accent-soft);font-size:14px}
 .roambar .grow{flex:1 1 200px}
+.roambar.warn{background:var(--coming-soft)}
 .pickbar{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:10px 0 0;border-radius:12px;padding:10px 12px;background:var(--coming-soft);font-weight:600}
 details summary{cursor:pointer;color:var(--accent);font-weight:600;margin-top:12px}
 .checks{display:flex;flex-wrap:wrap;gap:8px}
@@ -167,6 +168,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
 
 <main class="app">
   <section id="tab-now">
+    <div id="pushbar" class="roambar warn" hidden></div>
     <div id="roambar" class="roambar" hidden></div>
     <div id="status" class="status"><div class="kicker">Checking</div><h2>Looking for whales…</h2></div>
     <div class="filters">
@@ -265,6 +267,7 @@ const ORCASOUND = 'https://live.orcasound.net/api/json/detections?include=feed&s
 const ON_GROUP = 'https://www.facebook.com/groups/564701038927716';
 const HYDRO_FRESH_MIN = 45, HYDRO_MIN_REPORTS = 2, HYDRO_RANGE = 1.5;
 const REPO = 'LiamRock/edmonds-whale-watch';
+const STATE_URL = `https://raw.githubusercontent.com/${REPO}/state/state.json`;  // the checker's alert state (public)
 const VAPID_PUBLIC = 'BHx3SlLgEJmCauG10Cs3wn_bV1YrkrgO9eHrJ_qP91BZVBGy7MnTKjC7uxcAmRTkT26Nl6u-ieJ2pCkLb6LVhVw';
 const FRESH_MIN = 90, SPEED_KMH = 7;
 
@@ -788,12 +791,14 @@ async function syncDevice(force) {
   if (!token) return;
   const sub = await currentSub(); if (!sub) return;
   const name = await deviceVar(sub);
+  const prev = syncInfo && syncInfo.name;  // the variable of an earlier subscription, if this phone re-subscribed
   const value = JSON.stringify({s:sub.toJSON(), p:serverPrefs(), roam:roamRecord()});
   if (!force && syncInfo && syncInfo.ok && syncInfo.value === value && syncInfo.name === name) return;
   try {
     let r = await gh('PATCH', `/actions/variables/${name}`, {name, value});
     if (r.status === 404) r = await gh('POST', '/actions/variables', {name, value});
     if (!r.ok) throw new Error(ghError(r));
+    if (prev && prev !== name) gh('DELETE', `/actions/variables/${prev}`).catch(() => {});  // best effort: the old one is dead
     syncInfo = {at:Date.now(), ok:true, name, value};
   } catch (e) {
     syncInfo = {at:Date.now(), ok:false, name, err:e.message || 'Couldn’t reach GitHub.'};
@@ -801,6 +806,61 @@ async function syncDevice(force) {
   save('ww-sync', syncInfo);
   if (ui.tab === 'alerts') renderPush();
 }
+
+/* ---------- Dead subscriptions: the checker records phones the push service dropped, and this phone re-subscribes ---------- */
+let pushDead = false, healing = false, lastHealth = 0;
+function setPushDead(v) {
+  pushDead = v;
+  const el = $('#pushbar');
+  el.hidden = !v;
+  el.innerHTML = v ? `<span class="grow"><b>Alerts stopped reaching this phone.</b> The notification connection expired, so whale alerts can’t get through.</span><button class="btn sm primary" id="fixalerts">Fix alerts</button>` : '';
+}
+async function resubscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  const old = await reg.pushManager.getSubscription();
+  if (old) await old.unsubscribe();  // otherwise subscribe() hands back the same dead one
+  return reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:fromB64url(VAPID_PUBLIC)});
+}
+async function fixAlerts() {
+  if (healing) return;
+  healing = true;
+  try {
+    await resubscribe();
+    localStorage.removeItem('ww-code');
+    if (token) {
+      await syncDevice(true);  // writes the new DEVICE_ variable and deletes the old one
+      if (syncInfo && syncInfo.ok) { setPushDead(false); toast('Alerts reconnected on this phone'); }
+      else setPushDead(true);
+    } else {
+      save('ww-resub', true);  // the alert code for ALERT_DEVICES has to be copied again by hand
+      setPushDead(false);
+      showTab('alerts');
+      toast('Copy the new alert code into GitHub');
+    }
+  } catch (e) { setPushDead(true); toast('Couldn’t reconnect: ' + (e.message || e)); }
+  finally { healing = false; }
+}
+async function checkPushHealth(force) {
+  if (healing || typeof Notification === 'undefined' || !('PushManager' in window) || Notification.permission !== 'granted') return;
+  if (!force && Date.now() - lastHealth < 600000) return;
+  lastHealth = Date.now();
+  try {
+    const sub = await currentSub();
+    if (!sub) {
+      // Alerts were on here (the app has a record of it) but the browser lost the subscription.
+      setPushDead(!!(load('ww-sync', null) || load('ww-code', null) || load('ww-resub', false)));
+      if (pushDead && token) fixAlerts();
+      return;
+    }
+    const r = await fetch(STATE_URL + '?t=' + Math.floor(Date.now() / 60000), {cache:'no-store'});
+    if (!r.ok) return;
+    const st = await r.json();
+    const id = (await deviceVar(sub)).slice(7).toLowerCase();  // the checker's id: first 12 hex digits of sha256(endpoint)
+    if (!(st.dead && st.dead[id])) { setPushDead(false); return; }
+    if (token) fixAlerts(); else setPushDead(true);
+  } catch { /* offline, or GitHub unreachable: try again next time */ }
+}
+$('#pushbar').onclick = e => { if (e.target.closest('#fixalerts')) fixAlerts(); };
 
 async function renderPush() {
   const el = $('#push');
@@ -843,8 +903,8 @@ async function renderPush() {
       </ol>
       <div class="inline"><input type="password" id="tok" placeholder="github_pat_…" autocomplete="off"><button class="btn primary" id="savetok">Connect</button></div>
       <p class="sub">The token stays on this phone and can only edit this repo's variables. Your location is saved as a private variable, which isn't visible on the public repo.</p>
-      <details><summary>Or copy an alert code by hand (no roaming)</summary>
-        ${changed ? '<div class="banner warn">You changed your alert settings. Copy the new code and replace the old line in GitHub.</div>' : ''}
+      <details${load('ww-resub', false) ? ' open' : ''}><summary>Or copy an alert code by hand (no roaming)</summary>
+        ${changed || load('ww-resub', false) ? `<div class="banner warn">${changed ? 'You changed your alert settings.' : 'This phone got a new alert connection.'} Copy the new code and replace the old line in GitHub.</div>` : ''}
         <div class="code" id="code">${esc(current)}</div>
         <div class="actions"><button class="btn sm" id="copy">Copy code</button><a class="btn sm" href="${secretUrl}" target="_blank" rel="noopener">Open GitHub secret</a></div>
         <p class="sub">Paste it into the <b>ALERT_DEVICES</b> secret as its own line, one line per phone.</p>
@@ -854,7 +914,7 @@ async function renderPush() {
     <div class="actions"><button class="btn" id="test">Test notification on this phone</button><button class="btn" id="off">Turn off</button></div>`;
   if ($('#copy')) $('#copy').onclick = async () => {
     try { await navigator.clipboard.writeText(current); } catch { const r = document.createRange(); r.selectNodeContents($('#code')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
-    save('ww-code', current); toast('Copied'); renderPush();
+    save('ww-code', current); localStorage.removeItem('ww-resub'); toast('Copied'); renderPush();
   };
   if ($('#savetok')) $('#savetok').onclick = async () => {
     const t = $('#tok').value.trim();
@@ -869,7 +929,7 @@ async function renderPush() {
   $('#test').onclick = () => reg.showNotification('Orcas near ' + here.name + ' now!', {body:'This is what an alert looks like.\n3.2 km W · heading S · 4 min ago', icon:'icon-192.png', badge:'badge-72.png', tag:'test'});
   $('#off').onclick = async () => {
     if (token) { const name = await deviceVar(sub); await gh('DELETE', `/actions/variables/${name}`).catch(() => {}); localStorage.removeItem('ww-sync'); syncInfo = null; }
-    await sub.unsubscribe(); localStorage.removeItem('ww-code'); toast('Alerts off on this phone'); renderPush();
+    await sub.unsubscribe(); localStorage.removeItem('ww-code'); localStorage.removeItem('ww-resub'); toast('Alerts off on this phone'); renderPush();
   };
 }
 function makeCode(sub) {
@@ -966,12 +1026,16 @@ $('#species').onchange = () => {
   setPrefs({species:on});
 };
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (Date.now() - lastFetch > 60000) refresh(); checkRoaming(false); syncDevice(false); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (Date.now() - lastFetch > 60000) refresh(); checkRoaming(false); syncDevice(false).then(() => checkPushHealth(false)); } });
 setInterval(() => { if (!document.hidden) checkRoaming(false); }, 300000);
 setInterval(() => { if (!document.hidden) refresh(); }, 120000);
 setInterval(() => { if (!document.hidden) render(); }, 30000);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js');
+  // The service worker re-subscribed after the browser changed this phone's subscription: tell GitHub.
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'resubscribed') { lastHealth = 0; syncDevice(true); } });
+}
 
 // Opened from a notification: #s=<sighting> shows it on the map, #h=<hydrophone> opens the Now tab.
 const hash = location.hash;
@@ -981,7 +1045,7 @@ render();
 showTab(focus ? 'map' : hash.startsWith('#h=') ? 'now' : ui.tab, focus ? decodeURIComponent(focus) : undefined);
 refresh().then(() => { if (focus && ui.tab === 'map') renderMap(decodeURIComponent(focus)); });
 checkRoaming(false);
-syncDevice(false);
+syncDevice(false).then(() => checkPushHealth(true));
 </script>
 </body>
 </html>

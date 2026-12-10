@@ -230,5 +230,102 @@ class Devices(unittest.TestCase):
         self.assertEqual(devs[0]["id"], devs[1]["id"])
 
 
+class DeadDeviceTests(unittest.TestCase):
+    """A phone whose push subscription the push service dropped is recorded in state["dead"]."""
+
+    WHEN = "2026-11-23 22:58:00"
+
+    def device(self, dev_id="aaaaaaaaaaaa"):
+        return {"id": dev_id, "sub": {"endpoint": "https://push.example/" + dev_id}, "prefs": dict(PREFS), "roaming": False}
+
+    @staticmethod
+    def gone(device, payload, vapid):
+        device["gone"] = True
+        return False
+
+    @staticmethod
+    def flaky(device, payload, vapid):
+        device["gone"] = False
+        return False
+
+    @staticmethod
+    def ok(device, payload, vapid):
+        device["gone"] = False
+        return True
+
+    def run_once(self, devices, state, sender, when=None):
+        when = when or self.WHEN
+        check.process(devices, state, upto(when), [], at(when), "key", sender)
+
+    def test_rejected_subscription_is_recorded_and_not_marked_alerted(self):
+        state = {}
+        self.run_once([self.device()], state, self.gone)
+        self.assertEqual(list(state["dead"]), ["aaaaaaaaaaaa"])
+        self.assertEqual(state["devices"]["aaaaaaaaaaaa"], {})  # reports stay unalerted, so a re-subscribed phone still hears
+
+    def test_first_rejection_time_is_kept(self):
+        state = {}
+        self.run_once([self.device()], state, self.gone)
+        first = dict(state["dead"])
+        check.process([self.device()], state, upto(self.WHEN), [], at(self.WHEN) + 600, "key", self.gone)
+        self.assertEqual(state["dead"], first)
+
+    def test_other_push_failure_is_not_recorded(self):
+        state = {}
+        self.run_once([self.device()], state, self.flaky)
+        self.assertNotIn("dead", state)
+
+    def test_successful_push_clears_the_record(self):
+        state = {"dead": {"aaaaaaaaaaaa": 1}}
+        self.run_once([self.device()], state, self.ok)
+        self.assertNotIn("dead", state)
+
+    def test_record_is_dropped_when_the_device_is_removed(self):
+        state = {"dead": {"aaaaaaaaaaaa": 1, "bbbbbbbbbbbb": 2}}
+        self.run_once([self.device("bbbbbbbbbbbb")], state, self.gone, when="2026-11-27 18:00:00")  # nothing to alert on
+        self.assertEqual(list(state["dead"]), ["bbbbbbbbbbbb"])
+
+    def test_no_dead_key_when_all_is_well(self):
+        state = {}
+        self.run_once([self.device()], state, self.ok)
+        self.assertNotIn("dead", state)
+
+    def test_test_notification_flags_dropped_phones(self):
+        state = {"devices": {"keep": {"seen": []}}}
+        check.send_test([self.device("aaaaaaaaaaaa"), self.device("bbbbbbbbbbbb")], state, 1000, "key",
+                        lambda d, p, v: d.update(gone=d["id"] == "aaaaaaaaaaaa") or d["id"] != "aaaaaaaaaaaa")
+        self.assertEqual(state["dead"], {"aaaaaaaaaaaa": 1000})
+        self.assertEqual(state["devices"], {"keep": {"seen": []}})  # test sends don't touch alert history
+        check.send_test([self.device("aaaaaaaaaaaa")], state, 2000, "key", self.ok)
+        self.assertNotIn("dead", state)
+
+    def test_send_flags_a_410_as_gone(self):
+        import types
+
+        class FakeResponse:
+            status_code = 410
+
+        class FakeError(Exception):
+            response = FakeResponse()
+
+        def webpush(**kwargs):
+            raise FakeError("gone")
+
+        fake = types.ModuleType("pywebpush")
+        fake.WebPushException = FakeError
+        fake.webpush = webpush
+        saved = sys.modules.get("pywebpush")
+        sys.modules["pywebpush"] = fake
+        try:
+            dev = self.device()
+            self.assertFalse(check.send(dev, {"title": "t", "body": "b"}, "key"))
+            self.assertTrue(dev["gone"])
+        finally:
+            if saved is None:
+                del sys.modules["pywebpush"]
+            else:
+                sys.modules["pywebpush"] = saved
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,16 @@ heading toward Edmonds, or when listeners hear whale calls on the Sunset Bay hyd
    secret as its own line. That code doesn't roam, and you have to copy it again after changing settings.
 3. To check it works: **Actions → Check for whales → Run workflow**, tick *Send a test notification*.
 
+## If alerts stop arriving
+
+Phones' push connections can expire (clearing app data, reinstalling the app, or the push service dropping
+them). When a push is rejected, the checker records that phone in `state.json` (`dead`) on the `state` branch.
+Next time you open the app it sees that, gets a new connection and, with the GitHub token connected, updates
+its alert record and deletes the old one by itself. Without the token, or if that fails, a banner on the Now
+tab says "Alerts stopped reaching this phone" with a **Fix alerts** button (without the token you then copy the
+new alert code again). Old `DEVICE_*` variables from phones you no longer use stay in
+**Settings → Secrets and variables → Actions → Variables** and just log a warning each run; delete them there.
+
 ## Home and roaming
 
 - **Home:** set it with **Use my location** or **Pick on map**, and give it a name.

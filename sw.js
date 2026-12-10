@@ -1,5 +1,5 @@
 'use strict';
-const SHELL = 'whale-watch-shell-v3';
+const SHELL = 'whale-watch-shell-v4';
 const LIB = 'whale-watch-lib-v1';
 const TILES = 'whale-watch-tiles-v1';
 const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'viewpoints.js', 'icon-192.png', 'icon-512.png', 'badge-72.png'];
@@ -74,5 +74,20 @@ self.addEventListener('notificationclick', e => {
       if (w.url.startsWith(self.registration.scope)) { await w.navigate(target).catch(() => {}); return w.focus(); }
     }
     return clients.openWindow(target);
+  })());
+});
+
+// The browser changed or dropped this phone's push subscription. Get a new one and tell any open page,
+// which sends it to GitHub. With no page open, the app syncs it the next time it opens.
+self.addEventListener('pushsubscriptionchange', e => {
+  e.waitUntil((async () => {
+    let sub = e.newSubscription;
+    if (!sub) {
+      const key = e.oldSubscription && e.oldSubscription.options && e.oldSubscription.options.applicationServerKey;
+      if (!key) return;
+      sub = await self.registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key}).catch(() => null);
+    }
+    if (!sub) return;
+    for (const w of await clients.matchAll({type: 'window', includeUncontrolled: true})) w.postMessage({type: 'resubscribed'});
   })());
 });

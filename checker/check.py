@@ -431,6 +431,7 @@ def fetch_sightings():
 def send(device, payload, vapid_private):
     from pywebpush import WebPushException, webpush
 
+    device["gone"] = False
     try:
         webpush(
             subscription_info=device["sub"],
@@ -445,10 +446,75 @@ def send(device, payload, vapid_private):
     except WebPushException as e:
         code = getattr(e.response, "status_code", None)
         if code in (404, 410):
+            device["gone"] = True  # the push service dropped this subscription; main() records it for the app
             print(f"::warning::Device {device['id']} is no longer subscribed. Re-enable alerts in the app and update ALERT_DEVICES.")
         else:
             print(f"::warning::Push to {device['id']} failed: {e}")
         return False
+
+
+def process(devices, state, sightings, detections, now, vapid, sender=None):
+    """Decide and send for every device, and update state in place.
+
+    state["dead"] maps a device id to the time its push subscription was first rejected (404/410).
+    The app reads it from the state branch and re-subscribes that phone. The entry goes away when a
+    push to the device succeeds or the device is no longer registered.
+    """
+    sender = sender or send
+    devs = state.setdefault("devices", {})
+    dead = state.setdefault("dead", {})
+    for d in devices:
+        ds = devs.setdefault(d["id"], {})
+        saved = json.loads(json.dumps(ds))
+        payload = decide(sightings, d["prefs"], ds, now, detections)
+        if not payload:
+            continue
+        if sender(d, payload, vapid):
+            dead.pop(d["id"], None)
+        else:
+            # Push failed (e.g. the phone's subscription expired): don't mark these reports as
+            # alerted, so the next run tries again once the phone is re-subscribed.
+            ds.clear()
+            ds.update(saved)
+            if d.get("gone"):
+                dead.setdefault(d["id"], int(now))  # keep the first time, so state doesn't change every run
+    # Forget devices that are no longer registered.
+    registered = {d["id"] for d in devices}
+    for k in list(devs):
+        if k not in registered:
+            del devs[k]
+    for k in list(dead):
+        if k not in registered:
+            del dead[k]
+    if not dead:
+        del state["dead"]
+
+
+def save_state(path, state, before):
+    """Write the state file if it changed since `before` (its JSON when loaded)."""
+    if json.dumps(state, sort_keys=True) == before:
+        return
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+        f.write("\n")
+    print("State updated")
+
+
+def send_test(devices, state, now, vapid, sender=None):
+    """Send the test notification to every device, and note which ones the push service has dropped."""
+    sender = sender or send
+    dead = state.setdefault("dead", {})
+    for d in devices:
+        payload = {"title": "Whale alerts are working", "body": f"You'll hear from me when whales are near {d['prefs']['name']}.", "tag": "test", "url": APP_URL}
+        if sender(d, payload, vapid):
+            dead.pop(d["id"], None)
+        elif d.get("gone"):
+            dead.setdefault(d["id"], int(now))
+    for k in list(dead):
+        if k not in {d["id"] for d in devices}:
+            del dead[k]
+    if not dead:
+        del state["dead"]
 
 
 def main():
@@ -463,11 +529,6 @@ def main():
     if not vapid:
         raise SystemExit("VAPID_PRIVATE secret is missing")
 
-    if os.environ.get("SEND_TEST", "").lower() == "true":
-        for d in devices:
-            send(d, {"title": "Whale alerts are working", "body": f"You'll hear from me when whales are near {d['prefs']['name']}.", "tag": "test", "url": APP_URL}, vapid)
-        return
-
     try:
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
@@ -475,32 +536,20 @@ def main():
         state = {}
     before = json.dumps(state, sort_keys=True)
 
+    if os.environ.get("SEND_TEST", "").lower() == "true":
+        send_test(devices, state, time.time(), vapid)
+        save_state(state_path, state, before)
+        return
+
     sightings = fetch_sightings()
     detections = fetch_detections()
     now = time.time()
     print(f"{len(sightings)} sightings from Acartia, {len(detections)} hydrophone detections, {len(devices)} device(s)")
     for d in devices:
         print(f"  {d['id']}: watching {d['prefs']['name']}" + (" (roaming)" if d["roaming"] else ""))
-    devs = state.setdefault("devices", {})
-    for d in devices:
-        ds = devs.setdefault(d["id"], {})
-        saved = json.loads(json.dumps(ds))
-        payload = decide(sightings, d["prefs"], ds, now, detections)
-        if payload and not send(d, payload, vapid):
-            # Push failed (e.g. the phone's subscription expired): don't mark these reports as
-            # alerted, so the next run tries again once the phone is re-subscribed.
-            ds.clear()
-            ds.update(saved)
-    # Forget devices that are no longer registered.
-    for k in list(devs):
-        if k not in {d["id"] for d in devices}:
-            del devs[k]
+    process(devices, state, sightings, detections, now, vapid)
 
-    if json.dumps(state, sort_keys=True) != before:
-        with open(state_path, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=1, sort_keys=True)
-            f.write("\n")
-        print("State updated")
+    save_state(state_path, state, before)
 
 
 if __name__ == "__main__":
