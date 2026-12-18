@@ -255,7 +255,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:30px 0 0}
     </div>
   </section>
 
-  <footer>Sightings from the <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative (mostly <a href="https://orcanetwork.org" target="_blank" rel="noopener">Orca Network</a>). Hydrophone detections from <a href="https://live.orcasound.net" target="_blank" rel="noopener">Orcasound</a> listeners. Please give whales space: stay 1,000 yards from Southern Residents on the water.</footer>
+  <footer>Sightings from the <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative (mostly <a href="https://orcanetwork.org" target="_blank" rel="noopener">Orca Network</a>). Hydrophone detections from <a href="https://live.orcasound.net" target="_blank" rel="noopener">Orcasound</a> listeners. Reports come from volunteers and can be late or wrong, so don't rely on this for safety. Please give whales space: stay 1,000 yards from Southern Residents on the water. <a href="privacy.html">Privacy</a></footer>
 </main>
 <div id="toast"></div>
 
@@ -267,6 +267,9 @@ const ORCASOUND = 'https://live.orcasound.net/api/json/detections?include=feed&s
 const ON_GROUP = 'https://www.facebook.com/groups/564701038927716';
 const HYDRO_FRESH_MIN = 45, HYDRO_MIN_REPORTS = 2, HYDRO_RANGE = 1.5;
 const REPO = 'LiamRock/edmonds-whale-watch';
+// The alert server (Cloudflare Worker, see worker/README.md). Empty = the older mode where each phone needs a GitHub token.
+const WORKER_URL = '';
+const SERVER = !!WORKER_URL;
 const STATE_URL = `https://raw.githubusercontent.com/${REPO}/state/state.json`;  // the checker's alert state (public)
 const VAPID_PUBLIC = 'BHx3SlLgEJmCauG10Cs3wn_bV1YrkrgO9eHrJ_qP91BZVBGy7MnTKjC7uxcAmRTkT26Nl6u-ieJ2pCkLb6LVhVw';
 const FRESH_MIN = 90, SPEED_KMH = 7;
@@ -787,7 +790,40 @@ const gh = (method, path, body) => fetch(`https://api.github.com/repos/${REPO}${
 const ghError = r => r.status === 401 ? 'GitHub rejected the token. It may have expired: make a new one.'
   : r.status === 403 || r.status === 404 ? 'The token can’t edit this repo’s variables. Check it has the Variables: Read and write permission for edmonds-whale-watch.'
   : 'GitHub said ' + r.status + '.';
+const api = (method, path, body) => fetch(WORKER_URL.replace(/\/$/, '') + path, {
+  method, cache:'no-store', body:body ? JSON.stringify(body) : undefined, headers:body ? {'Content-Type':'application/json'} : {},
+});
+const srvError = r => r.status === 429 ? 'The alert server is busy. Trying again soon.' : r.status === 503 ? 'The alert server is full right now.' : r.status === 400 ? 'The alert server didn’t accept this phone’s settings.' : 'The alert server said ' + r.status + '.';
+async function syncServer(force) {
+  let sub = await currentSub(); if (!sub) return;
+  if (!load('ww-srv', false)) {
+    // One-time move to the alert server: take a fresh push subscription, because the old one's address was
+    // printed in public Actions logs by the earlier setup. The old record is removed along with it.
+    const oldEndpoint = sub.endpoint;
+    try { sub = await resubscribe(); syncInfo = Object.assign({}, syncInfo, {endpoint:oldEndpoint}); localStorage.removeItem('ww-code'); localStorage.removeItem('ww-resub'); }
+    catch { return; }  // couldn't re-subscribe (offline?): try again next time
+    save('ww-srv', true);
+    force = true;
+  }
+  const name = await deviceVar(sub);
+  const prevEndpoint = syncInfo && syncInfo.endpoint && syncInfo.endpoint !== sub.endpoint ? syncInfo.endpoint : null;  // this phone re-subscribed
+  const value = JSON.stringify({s:sub.toJSON(), p:serverPrefs(), roam:roamRecord()});
+  if (!force && syncInfo && syncInfo.ok && syncInfo.value === value && syncInfo.name === name) return;
+  try {
+    const body = {s:sub.toJSON(), p:serverPrefs(), roam:roamRecord()};
+    if (prevEndpoint) body.old = prevEndpoint;
+    let r = await api('PUT', '/api/device', body);
+    if (r.status === 429) { await new Promise(res => setTimeout(res, 11000)); r = await api('PUT', '/api/device', body); }
+    if (!r.ok) throw new Error(srvError(r));
+    syncInfo = {at:Date.now(), ok:true, name, value, endpoint:sub.endpoint};
+  } catch (e) {
+    syncInfo = {at:Date.now(), ok:false, name, endpoint:sub.endpoint, err:e.message && !/fetch|network/i.test(e.message) ? e.message : 'Couldn’t reach the alert server.'};
+  }
+  save('ww-sync', syncInfo);
+  if (ui.tab === 'alerts') renderPush();
+}
 async function syncDevice(force) {
+  if (SERVER) return syncServer(force);
   if (!token) return;
   const sub = await currentSub(); if (!sub) return;
   const name = await deviceVar(sub);
@@ -827,8 +863,8 @@ async function fixAlerts() {
   try {
     await resubscribe();
     localStorage.removeItem('ww-code');
-    if (token) {
-      await syncDevice(true);  // writes the new DEVICE_ variable and deletes the old one
+    if (SERVER || token) {
+      await syncDevice(true);  // registers the new subscription and removes the old one
       if (syncInfo && syncInfo.ok) { setPushDead(false); toast('Alerts reconnected on this phone'); }
       else setPushDead(true);
     } else {
@@ -849,7 +885,17 @@ async function checkPushHealth(force) {
     if (!sub) {
       // Alerts were on here (the app has a record of it) but the browser lost the subscription.
       setPushDead(!!(load('ww-sync', null) || load('ww-code', null) || load('ww-resub', false)));
-      if (pushDead && token) fixAlerts();
+      if (pushDead && (SERVER || token)) fixAlerts();
+      return;
+    }
+    if (SERVER) {
+      const id = (await deviceVar(sub)).slice(7).toLowerCase();
+      const r = await api('GET', '/api/status/' + id);
+      if (!r.ok) return;
+      const st = await r.json();
+      if (st.dead) fixAlerts();  // the push service dropped this subscription: make a new one, no token needed
+      else if (!st.registered) syncDevice(true);  // the server lost this phone (or it was never saved): send it again
+      else setPushDead(false);
       return;
     }
     const r = await fetch(STATE_URL + '?t=' + Math.floor(Date.now() / 60000), {cache:'no-store'});
@@ -888,7 +934,11 @@ async function renderPush() {
   const changed = !!code && current !== code;
   const tokenUrl = 'https://github.com/settings/personal-access-tokens/new';
   let sync;
-  if (token) {
+  if (SERVER) {
+    sync = syncInfo && syncInfo.ok
+      ? `<p class="ok">Saved on the alert server. Synced ${ago(syncInfo.at)}.</p><p class="sub">Your home, roaming spot and alert settings reach the checker automatically. See the <a href="privacy.html">privacy notes</a> for what is stored.</p>`
+      : syncInfo && syncInfo.err ? `<div class="banner warn">${esc(syncInfo.err)}</div><div class="actions"><button class="btn sm" id="syncnow">Try again</button></div>` : '<p class="sub">Connecting…</p>';
+  } else if (token) {
     sync = syncInfo && syncInfo.ok
       ? `<p class="ok">Connected to GitHub. Synced ${ago(syncInfo.at)}.</p><p class="sub">Your home, roaming spot and alert settings reach the checker automatically.</p>`
       : syncInfo && syncInfo.err ? `<div class="banner warn">${esc(syncInfo.err)}</div>` : '<p class="sub">Connecting to GitHub…</p>';
@@ -928,7 +978,8 @@ async function renderPush() {
   if ($('#forget')) $('#forget').onclick = () => { token = ''; localStorage.removeItem('ww-token'); localStorage.removeItem('ww-sync'); syncInfo = null; renderPush(); };
   $('#test').onclick = () => reg.showNotification('Orcas near ' + here.name + ' now!', {body:'This is what an alert looks like.\n3.2 km W · heading S · 4 min ago', icon:'icon-192.png', badge:'badge-72.png', tag:'test'});
   $('#off').onclick = async () => {
-    if (token) { const name = await deviceVar(sub); await gh('DELETE', `/actions/variables/${name}`).catch(() => {}); localStorage.removeItem('ww-sync'); syncInfo = null; }
+    if (SERVER) { try { await api('DELETE', '/api/device', {endpoint:sub.endpoint}); } catch { /* the server forgets unused phones after a while anyway */ } localStorage.removeItem('ww-sync'); syncInfo = null; }
+    else if (token) { const name = await deviceVar(sub); await gh('DELETE', `/actions/variables/${name}`).catch(() => {}); localStorage.removeItem('ww-sync'); syncInfo = null; }
     await sub.unsubscribe(); localStorage.removeItem('ww-code'); localStorage.removeItem('ww-resub'); toast('Alerts off on this phone'); renderPush();
   };
 }

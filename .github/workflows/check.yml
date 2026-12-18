@@ -43,7 +43,11 @@ jobs:
       - name: Check sightings and send alerts
         env:
           ALERT_DEVICES: ${{ secrets.ALERT_DEVICES }}
-          ALERT_VARS: ${{ toJSON(vars) }} # DEVICE_<id> records the app writes (needs the app's GitHub token)
+          # With REGISTRY_TOKEN set, phones live in the Cloudflare Worker, so the repo variables (which would
+          # print every phone's push keys and location into the public log) are not passed in at all.
+          ALERT_VARS: ${{ secrets.REGISTRY_TOKEN == '' && toJSON(vars) || '' }}
+          REGISTRY_URL: ${{ secrets.REGISTRY_URL }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           SEND_TEST: ${{ inputs.test }}
         run: python checker/check.py state/state.json

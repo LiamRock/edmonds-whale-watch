@@ -1,0 +1,29 @@
+name = "whale-watch"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "whale-watch"
+# Replace with the id printed by `npx wrangler d1 create whale-watch`.
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+# Where the app is served from. Comma-separate to allow more than one origin.
+ALLOWED_ORIGIN = "https://liamrock.github.io"
+# Stop accepting new phones past this many (the free D1 plan is far above it).
+MAX_DEVICES = "5000"
+
+# Daily cleanup of phones whose connection died more than 30 days ago or that haven't synced in over a year.
+[triggers]
+crons = ["17 11 * * *"]
+
+# Optional per-location rate limit on writes (needs Wrangler 4.36+; check your plan includes it, then uncomment).
+# [[ratelimits]]
+# name = "LIMITER"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 20
+#   period = 60
+
+# The CHECKER_TOKEN secret is set with `npx wrangler secret put CHECKER_TOKEN`.

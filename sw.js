@@ -1,8 +1,8 @@
 'use strict';
-const SHELL = 'whale-watch-shell-v4';
+const SHELL = 'whale-watch-shell-v5';
 const LIB = 'whale-watch-lib-v1';
 const TILES = 'whale-watch-tiles-v1';
-const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'viewpoints.js', 'icon-192.png', 'icon-512.png', 'badge-72.png'];
+const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'viewpoints.js', 'privacy.html', 'icon-192.png', 'icon-512.png', 'badge-72.png'];
 const MAX_TILES = 400;
 
 self.addEventListener('install', e => {

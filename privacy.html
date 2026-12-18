@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whale Watch privacy notes</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 1.2rem; color: #14232b; background: #f6fafb; }
+  @media (prefers-color-scheme: dark) { body { color: #dbe8ee; background: #0c1418; } a { color: #7cc4e0; } }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin-top: 1.6rem; }
+</style>
+</head>
+<body>
+<h1>Whale Watch privacy notes</h1>
+<p><a href="./">← Back to the app</a></p>
+
+<h2>What stays on your phone</h2>
+<p>Your settings, your last sightings and the map position are kept in your browser's storage on your phone. The app has no accounts and no sign-in.</p>
+
+<h2>What is sent to the alert server</h2>
+<p>Only if you turn on alerts. The server stores one record per phone, which is needed to send you a notification:</p>
+<ul>
+  <li>your phone's push address and encryption keys (created by your browser, not tied to your name or phone number);</li>
+  <li>your alert settings: the name you gave your home spot, its coordinates (rounded, and snapped to the nearest shore viewpoint when that option is on), your distances and species choices;</li>
+  <li>your roaming spot, if you allow roaming alerts, while it is recent.</li>
+</ul>
+<p>It does not store your name, email, device model or a precise live location. Turning alerts off in the app deletes the record. Records of phones that stop working are deleted after 30 days, and records that are never updated are deleted after about 13 months.</p>
+
+<h2>Who can see it</h2>
+<p>The record is readable only by the alert checker, which needs a secret token. It is not published. Your phone's push provider (Google for Android Chrome, Apple for iPhone, Mozilla for Firefox) carries the notification and can see that one was sent.</p>
+
+<h2>Where sightings come from</h2>
+<p>Sighting reports come from the <a href="https://acartia.io">Acartia</a> data cooperative (mostly <a href="https://orcanetwork.org">Orca Network</a>), and hydrophone listener reports from <a href="https://live.orcasound.net">Orcasound</a>. Reports come from volunteers and can be late or wrong. Don't rely on this app for safety. Please keep your distance from whales on the water.</p>
+
+<h2>Questions or deleting your data</h2>
+<p>Turn alerts off in the app's Alerts tab to delete your record yourself. For anything else, open an issue at <a href="https://github.com/LiamRock/edmonds-whale-watch/issues">the project's GitHub page</a>.</p>
+</body>
+</html>

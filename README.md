@@ -107,6 +107,10 @@ python tools/make_icons.py      # regenerate the icons
 
 Bump `SHELL` in `sw.js` when you change the app files, so phones pick up the new version.
 
+## Alert server (optional, for sharing the app)
+
+By default each phone needs a GitHub token to keep its settings in the repo. For an app other people can use, `worker/` holds a free Cloudflare Worker that stores phone settings instead, so alerts are one tap. See [worker/README.md](worker/README.md). The checker stays on GitHub Actions.
+
 ## Limits
 
 - GitHub runs scheduled workflows on a best-effort basis. Checks can be a few minutes late, and sometimes later at busy times.

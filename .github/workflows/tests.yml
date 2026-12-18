@@ -2,8 +2,8 @@ name: Tests
 
 on:
   push:
-    branches: [main]
-    paths: ["checker/**", ".github/workflows/**"]
+    branches: [main, cloudflare-backend]
+    paths: ["checker/**", "worker/**", ".github/workflows/**"]
   pull_request:
 
 jobs:
@@ -18,3 +18,18 @@ jobs:
           cache-dependency-path: checker/requirements.txt
       - run: pip install -r checker/requirements.txt
       - run: python -m unittest discover checker/tests -v
+
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - run: npm test

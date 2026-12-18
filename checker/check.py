@@ -9,6 +9,8 @@ toward it, or heard on a nearby hydrophone) and sends a Web Push notification.
 Environment:
   ALERT_DEVICES   one alert code per line (copied from the app's Alerts tab)
   ALERT_VARS      JSON of all repository variables; DEVICE_<id> ones are records the app keeps up to date
+  REGISTRY_URL    base URL of the Cloudflare Worker that stores phones' alert records (optional)
+  REGISTRY_TOKEN  bearer token for its /api/devices and /api/dead (the Worker's CHECKER_TOKEN secret)
   VAPID_PRIVATE   VAPID private key (base64url, raw 32 bytes)
   SEND_TEST       "true" to send a test notification to every device and stop
 
@@ -23,6 +25,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -237,6 +240,73 @@ def all_devices(secret_raw, vars_raw, now=None):
     by_id = {d["id"]: d for d in parse_devices(secret_raw, now)}
     by_id.update({d["id"]: d for d in parse_var_devices(vars_raw, now)})
     return list(by_id.values())
+
+
+class RegistryError(Exception):
+    pass
+
+
+def _registry_request(base, token, path, data=None):
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": "edmonds-whale-watch-checker/1", "Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    return urllib.request.Request(
+        base.rstrip("/") + path, data=None if data is None else json.dumps(data).encode(), headers=headers,
+        method="GET" if data is None else "POST",
+    )
+
+
+def fetch_registry(base, token, now=None, sleep=time.sleep):
+    """Devices the Cloudflare Worker holds. A device the push service rejected has `registry_dead` set to when.
+
+    Raises RegistryError if the list can't be read, so a run never mistakes "couldn't reach it" for "no phones".
+    """
+    data, last = None, None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(_registry_request(base, token, "/api/devices"), timeout=20) as r:
+                data = json.load(r)
+            if not isinstance(data, dict) or not isinstance(data.get("devices"), list):
+                data = None
+                raise ValueError("unexpected response shape")
+            break
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            last = e
+            if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403):
+                break  # a wrong token won't get better by retrying
+            if attempt < 2:
+                sleep(3 * (attempt + 1))
+    if data is None:
+        raise RegistryError(str(last))
+    devices = []
+    for rec in data["devices"]:
+        dev = device_from(rec, now) if isinstance(rec, dict) else None
+        if not dev:
+            print("::warning::Skipping a registry record with no push subscription in it")
+            continue
+        if rec.get("dead_at"):
+            dev["registry_dead"] = int(rec["dead_at"])
+        devices.append(dev)
+    return devices
+
+
+def report_dead(base, token, ids):
+    """Tell the Worker which phones the push service rejected, so the app can fix itself. Best effort."""
+    if not ids:
+        return
+    try:
+        with urllib.request.urlopen(_registry_request(base, token, "/api/dead", {"ids": list(ids)}), timeout=20) as r:
+            r.read()
+        print(f"Reported {len(ids)} rejected device(s) to the registry")
+    except (urllib.error.URLError, OSError) as e:
+        print(f"::warning::Could not report rejected devices to the registry ({e}); will retry next run")
+
+
+def newly_dead(state, registry_devices):
+    """Registry devices the checker has seen rejected that the registry doesn't know about yet."""
+    known = {d["id"] for d in registry_devices if d.get("registry_dead")}
+    mine = {d["id"] for d in registry_devices}
+    return sorted(i for i in state.get("dead", {}) if i in mine and i not in known)
 
 
 def hydrophone_events(detections, prefs, now):
@@ -464,6 +534,9 @@ def process(devices, state, sightings, detections, now, vapid, sender=None):
     devs = state.setdefault("devices", {})
     dead = state.setdefault("dead", {})
     for d in devices:
+        if d.get("registry_dead"):
+            dead.setdefault(d["id"], d["registry_dead"])  # already known to be rejected: don't spend a push on it
+            continue
         ds = devs.setdefault(d["id"], {})
         saved = json.loads(json.dumps(ds))
         payload = decide(sightings, d["prefs"], ds, now, detections)
@@ -505,6 +578,9 @@ def send_test(devices, state, now, vapid, sender=None):
     sender = sender or send
     dead = state.setdefault("dead", {})
     for d in devices:
+        if d.get("registry_dead"):
+            dead.setdefault(d["id"], d["registry_dead"])
+            continue
         payload = {"title": "Whale alerts are working", "body": f"You'll hear from me when whales are near {d['prefs']['name']}.", "tag": "test", "url": APP_URL}
         if sender(d, payload, vapid):
             dead.pop(d["id"], None)
@@ -522,6 +598,20 @@ def main():
         raise SystemExit(__doc__)
     state_path = sys.argv[1]
     devices = all_devices(os.environ.get("ALERT_DEVICES"), os.environ.get("ALERT_VARS"))
+    registry_url = os.environ.get("REGISTRY_URL", "").strip()
+    registry_token = os.environ.get("REGISTRY_TOKEN", "").strip()
+    registry_devices = []
+    if registry_url:
+        if not registry_token:
+            raise SystemExit("REGISTRY_URL is set but REGISTRY_TOKEN is missing")
+        try:
+            registry_devices = fetch_registry(registry_url, registry_token)
+        except RegistryError as e:
+            # Stop here: carrying on without the registry's phones would make the state forget them.
+            raise SystemExit(f"::error::Could not read the device registry ({e}). Stopping without changes.")
+        by_id = {d["id"]: d for d in devices}
+        by_id.update({d["id"]: d for d in registry_devices})  # the registry is kept current by the app, so it wins
+        devices = list(by_id.values())
     vapid = os.environ.get("VAPID_PRIVATE", "").strip()
     if not devices:
         print("::notice::No devices registered yet. Turn on alerts in the app.")
@@ -539,6 +629,8 @@ def main():
     if os.environ.get("SEND_TEST", "").lower() == "true":
         send_test(devices, state, time.time(), vapid)
         save_state(state_path, state, before)
+        if registry_url:
+            report_dead(registry_url, registry_token, newly_dead(state, registry_devices))
         return
 
     sightings = fetch_sightings()
@@ -550,6 +642,8 @@ def main():
     process(devices, state, sightings, detections, now, vapid)
 
     save_state(state_path, state, before)
+    if registry_url:
+        report_dead(registry_url, registry_token, newly_dead(state, registry_devices))
 
 
 if __name__ == "__main__":

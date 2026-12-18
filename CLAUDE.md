@@ -110,6 +110,15 @@ has user-facing setup and the architecture diagram.
 - The direction parsing, flat-earth distance maths and hydrophone rule are **duplicated** in `index.html` and
   `check.py` (`hydroNow()` / `hydroSessions()` on the app side). Keep them in step.
 
+### Alert server (branch `cloudflare-backend`)
+
+- `worker/` is a Cloudflare Worker + D1 **registry only** (no pushing, no decisions): `PUT/DELETE /api/device`, `GET /api/status/:id`,
+  and checker-only `GET /api/devices` / `POST /api/dead` (Bearer `CHECKER_TOKEN`). Tests: `cd worker && npm test` (Node 22, `node:sqlite` fake of D1).
+- `check.py` merges phones from `REGISTRY_URL`/`REGISTRY_TOKEN` (registry wins over secret/variables). If the registry can't be read the run exits
+  without touching state. Phones the registry flags dead (`registry_dead`) are skipped; newly rejected ones are POSTed back via `report_dead()`.
+- `check.yml` passes empty `ALERT_VARS` once the `REGISTRY_TOKEN` secret exists, so repo variables stop being printed in public logs.
+- `index.html`: `WORKER_URL` empty = GitHub-token mode; set = server mode (`syncServer()`, `/api/status` health check, one-time re-subscribe flagged by `ww-srv`).
+
 ### Gotchas found while building
 
 - CARTO basemap tiles now need an API key, so the map uses `tile.openstreetmap.org`, inverted with a CSS filter in dark mode.
