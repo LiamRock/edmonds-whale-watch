@@ -6,6 +6,8 @@ heading toward Edmonds, or when listeners hear whale calls on the Sunset Bay hyd
 
 **App:** https://liamrock.github.io/edmonds-whale-watch/
 
+**Built with AI:** made by Liam Rock with Claude (Anthropic) as an AI coding assistant. Liam directs the project and tests it; Claude wrote much of the code.
+
 ## Install on your phone
 
 - **iPhone:** open the link in Safari, tap **Share → Add to Home Screen**, then open it from the home screen.

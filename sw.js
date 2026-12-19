@@ -1,5 +1,5 @@
 'use strict';
-const SHELL = 'whale-watch-shell-v5';
+const SHELL = 'whale-watch-shell-v6';
 const LIB = 'whale-watch-lib-v1';
 const TILES = 'whale-watch-tiles-v1';
 const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'viewpoints.js', 'privacy.html', 'icon-192.png', 'icon-512.png', 'badge-72.png'];
